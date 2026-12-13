@@ -50,10 +50,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    void askCallRole() {
+        Intent i = CallBlocker.roleIntent(this);
+        if (i == null) return;
+        try { startActivityForResult(i, 31); } catch (Exception ignored) {}
+    }
+
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 21 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED && android.os.Build.VERSION.SDK_INT >= 29) askLocation();
         if (code == 21 || code == 22) js("window.renderWifi&&renderWifi()");
+        if (code == 23) js("window.renderCs&&renderCs()");
     }
 
     void toggleVpn() {
@@ -103,6 +110,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == 31) { if (CallBlocker.roleHeld(this)) getSharedPreferences("m", 0).edit().putBoolean("cs", true).apply(); js("window.renderCs&&renderCs()"); return; }
         if (req == 21 && res == RESULT_OK && data != null && data.getData() != null) {
             try (java.io.OutputStream o = getContentResolver().openOutputStream(data.getData(), "wt")) {
                 Stats.flush(this);

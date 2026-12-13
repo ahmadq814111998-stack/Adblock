@@ -147,6 +147,7 @@ nav a.on{color:var(--acc)}
     <div class="note">عشان المانع يعرف إنك فتحت البنك، لازم تعطيه إذن «الوصول للاستخدام». افتح الإعدادات، اختار «مانع»، وفعّل الإذن.</div>
     <button class="btn" style="background:#B45309" onclick="M.usageSettings()">افتح الإعدادات وعطه الإذن</button>
   </div>
+  <div style="display:flex;gap:8px"><button class="btn" style="margin:4px 0;background:#4C1D95" onclick="privOpen()">🕵️ فحص الخصوصية</button><button class="btn" style="margin:4px 0;background:#0E7490" onclick="dataOpen(0)">📊 استهلاك النت</button></div>
   <input id="aq" placeholder="ابحث عن برنامج…" oninput="renderApps()">
   <div class="card" id="apps"><div class="note">جاري التحميل…</div></div>
 </section>
@@ -164,6 +165,8 @@ nav a.on{color:var(--acc)}
   <div class="card" id="updCard"></div>
   <h3>🔕 إشعارات الدعايات</h3>
   <div class="card" id="nfCard"></div>
+  <h3>📵 مكالمات النصب</h3>
+  <div class="card" id="csCard"></div>
   <h3>🏠 حسب الواي فاي</h3>
   <div class="card" id="wifiCard"></div>
   <h3>⏰ أوقات التقفيل</h3>
@@ -327,11 +330,11 @@ function renderSrv(){renderDoh();var l=J(M.servers())||[];
 function loadApps(){if(appsCache)return renderApps();setTimeout(function(){appsCache=J(M.apps())||[];renderApps()},30)}
 function renderApps(){if(!appsCache)return;var q=$('aq').value.trim().toLowerCase();
  var LIM=J(M.limits())||{};appsCache.forEach(function(a){a.lim=LIM[a.pkg]||null});
- var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw+!!b.fwm+!!b.lim)-(a.ex+a.fw+!!a.fwm+!!a.lim)});var fwOk=M.appsSupported();
+ var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw+!!b.fwm+!!b.lock+!!b.lim)-(a.ex+a.fw+!!a.fwm+!!a.lock+!!a.lim)});var fwOk=M.appsSupported();
  $('apps').innerHTML=l.filter(function(a){return !q||a.label.toLowerCase().indexOf(q)>=0||a.pkg.indexOf(q)>=0}).map(function(a){
   return '<div class="row" style="flex-wrap:wrap"><div class="t"><b>'+esc(a.label)+'</b><span dir="ltr">'+esc(a.pkg)+'</span></div><div class="sw '+(a.ex?'on':'')+'" onclick="exApp(\''+a.pkg+'\')"></div>'+
   (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span> '+(a.fw?'':'<span class="chip" style="'+(a.fwm?'background:#78350F;border-color:#F59E0B':'')+'" onclick="fwmApp(\''+a.pkg+'\')">'+(a.fwm?'📶 واي فاي بس ✅':'📶 واي فاي بس')+'</span> ')+'<span class="chip" style="'+(a.lim?(a.lim[1]>=a.lim[0]?'background:#581C87;border-color:#A855F7':'border-color:#A855F7'):'')+'" onclick="limApp(\''+a.pkg+'\')">'+
-  (a.lim?(a.lim[1]>=a.lim[0]?'⏳ خلص وقته اليوم':'⏳ '+tm(a.lim[0])+' • باقي '+tm(a.lim[0]-a.lim[1])):'⏳ حد يومي')+'</span></div>':'')+
+  (a.lim?(a.lim[1]>=a.lim[0]?'⏳ خلص وقته اليوم':'⏳ '+tm(a.lim[0])+' • باقي '+tm(a.lim[0]-a.lim[1])):'⏳ حد يومي')+'</span> <span class="chip" style="'+(a.lock?'background:#1E3A8A;border-color:#60A5FA':'')+'" onclick="lockApp(\''+a.pkg+'\')">'+(a.lock?'🔐 مقفول ✅':'🔐 قفل')+'</span></div>':'')+
   (a.ex?'<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn g" style="margin:0;padding:10px" onclick="M.launchSafe(\''+a.pkg+'\')">▶ افتحه الحين</button><button class="btn" style="margin:0;padding:10px" onclick="pin(\''+a.pkg+'\')">📌 أيقونة على الشاشة</button></div>':'')+'</div>'}).join('')||'<div class="note">ما في نتائج</div>'}
 function tm(m){m=Math.max(0,m);return m>=60?(Math.floor(m/60)+' س'+(m%60?' و'+(m%60)+' د':'')):m+' د'}
 function limApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;
@@ -429,7 +432,7 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns'){renderAdm();renderNf();renderWifi()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns'){renderAdm();renderNf();renderWifi();renderCs()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);
@@ -483,6 +486,67 @@ function wifiSheet(n){var w=J(M.wifiState())||{};var cur=(w.rules||{})[n]||'';
  [['','🛡️ عادي (المانع شغّال)'],['off','⏸ وقّف المانع هني (مثلاً البيت)'],['focus','🎯 ركّز: قفّل البرامج اللي اخترتها بـ«ركّز»']].forEach(function(o){h+='<button class="btn '+(cur===o[0]?'g':'s')+'" onclick="wifiPick(__wn['+wid(n)+'],\''+o[0]+'\')">'+o[1]+'</button>'});
  h+='<button class="btn s" onclick="closeSheet()">إلغاء</button>';$('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
 function wifiPick(n,m){var go=function(){M.wifiSet(n,m);closeSheet();renderWifi();toast(m?'انحفظ • يشتغل خلال ثواني':'رجع عادي')};if(m==='off')askPin('إيقاف المانع على واي فاي',go);else go()}
+
+// 🔐 app lock
+function lockApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;var on=!a0.lock;
+ if(on&&!M.hasPin()){toast('حط رقم سري أول من ⚙️ ← القفل');show('dns');return}
+ var go=function(){a0.lock=on;M.setAppLock(p,on);renderApps();
+  if(on){var s=J(M.state())||{};if(!s.usageOk){$('usageWarn').style.display='block';window.scrollTo(0,0);toast('عطه إذن الاستخدام عشان يعرف متى تفتحه')}
+   else if(!M.overlayOk()){M.overlaySettings();toast('فعّل «الظهور فوق التطبيقات» لمانع')}
+   else toast('🔐 قفلت '+a0.label)}
+  else toast('انفتح القفل عن '+a0.label)};
+ if(!on)askPin('شيل قفل برنامج',go);else go()}
+// 🕵️ privacy
+var PK={};function privOpen(){$('sheetIn').innerHTML='<div class="note">⏳ أفحص البرامج…</div>';$('sheet').classList.add('on');M.privacyScan()}
+function onPrivacy(r){if(!r||!r.apps){$('sheetIn').innerHTML='<div class="note">ما قدرت أفحص</div>';return}
+ r.kinds.forEach(function(k){PK[k.id]=k.label});var l=r.apps.sort(function(a,b){return b.score-a.score});window.__priv=r;
+ var cnt={};l.forEach(function(a){a.k.forEach(function(k){cnt[k]=(cnt[k]||0)+1})});
+ var h='<div style="max-height:78vh;overflow:auto"><b style="font-size:17px">🕵️ فحص الخصوصية</b><div class="note" style="margin:4px 0 8px">البرامج اللي عندها إذن توصل لأشياء حساسة. اضغط على أي برنامج عشان تشيل الإذن من إعداداته.</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+
+  r.kinds.filter(function(k){return cnt[k.id]}).map(function(k){return '<span class="chip" onclick="privFilter(\''+k.id+'\')">'+k.label+' '+cnt[k.id]+'</span>'}).join('')+'</div><div id="privList"></div></div><button class="btn s" onclick="closeSheet()">سكّر</button>';
+ $('sheetIn').innerHTML=h;privFilter('')}
+function privFilter(k){var r=window.__priv;var l=r.apps.filter(function(a){return !k||a.k.indexOf(k)>=0});
+ $('privList').innerHTML=(k?'<div class="note">'+PK[k]+' ('+l.length+') • <span style="color:#38BDF8" onclick="privFilter(\'\')">الكل</span></div>':'')+l.map(function(a){
+  var warn=a.days>=30?'<span class="tag" style="background:#78350F;color:#FDE68A">ما استخدمته من '+a.days+' يوم</span> ':'';
+  return '<div class="row" onclick="M.appSettings(\''+a.pkg+'\')"><div class="t"><b>'+esc(a.label)+(a.score>=10?' ⚠️':'')+'</b><span>'+warn+a.k.map(function(x){return PK[x]}).join(' • ')+'</span></div><span style="color:#8EA0BC">›</span></div>'}).join('')+
+  (r.usage?'':'<div class="note" style="margin-top:8px">💡 عط مانع إذن «الوصول للاستخدام» عشان أقولك أي برنامج ما تستخدمه وعنده أذونات.</div>')}
+// 📊 data usage
+function fmtB(b){return b>=1073741824?(b/1073741824).toFixed(2)+' GB':b>=1048576?(b/1048576).toFixed(b>=104857600?0:1)+' MB':Math.round(b/1024)+' KB'}
+var __dp=0;function dataOpen(p){__dp=p;$('sheetIn').innerHTML='<div class="note">⏳ أحسب…</div>';$('sheet').classList.add('on');M.dataUsage(p)}
+function onData(r){var per=['اليوم','آخر ٧ أيام','هالشهر'];
+ var h='<div style="max-height:78vh;overflow:auto"><b style="font-size:17px">📊 استهلاك النت</b><div style="display:flex;gap:6px;margin:8px 0">'+per.map(function(t,i){return '<span class="chip'+(i===__dp?' on':'')+'" onclick="dataOpen('+i+')">'+t+'</span>'}).join('')+'</div>';
+ if(!r||!r.usage)h+='<div class="note">لازم تعطي مانع إذن «الوصول للاستخدام» أول.</div><button class="btn" style="background:#B45309" onclick="M.usageSettings()">عطه الإذن</button>';
+ else{h+='<div class="grid"><div class="card" style="margin:0"><div class="num" style="font-size:19px">'+fmtB(r.mobile||0)+'</div><div class="lbl">📱 داتا</div></div><div class="card" style="margin:0"><div class="num" style="font-size:19px">'+fmtB(r.wifi||0)+'</div><div class="lbl">📶 واي فاي</div></div></div>';
+  var mx=r.apps.length?r.apps[0].sum:1;
+  h+=r.apps.map(function(a){return '<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><b>'+esc(a.label)+'</b><b dir="ltr">'+fmtB(a.sum)+'</b></div>'+
+   '<div style="height:6px;border-radius:3px;background:#22304A;margin:5px 0;display:flex;overflow:hidden"><div style="width:'+(a.mobile/mx*100)+'%;background:#F59E0B"></div><div style="width:'+(a.wifi/mx*100)+'%;background:#38BDF8"></div></div>'+
+   '<span class="note">📱 '+fmtB(a.mobile)+' • 📶 '+fmtB(a.wifi)+'</span>'+(a.pkg&&a.mobile>50*1048576?' <span class="chip" style="padding:3px 9px" onclick="dataWifiOnly(\''+a.pkg+'\')">📶 خله واي فاي بس</span>':'')+'</div>'}).join('')||'<div class="note">ما في استهلاك</div>'}
+ h+='</div><button class="btn s" onclick="closeSheet()">سكّر</button>';$('sheetIn').innerHTML=h}
+function dataWifiOnly(p){M.setWifiOnly(p,true);if(appsCache)appsCache.forEach(function(a){if(a.pkg===p)a.fwm=true});toast('📶 صار يشتغل على الواي فاي بس')}
+// 📵 calls
+function renderCs(){var c=$('csCard');if(!c)return;var s=J(M.csState())||{};
+ if(!s.supported){c.innerHTML='<div class="note">تحتاج أندرويد 10 أو أحدث.</div>';return}
+ var on=s.on&&s.role;
+ var h='<div class="row" style="padding:0"><div class="t"><b>📵 اقطع مكالمات النصب</b><span>اللي يتصلون «من البنك» أو «من الداخلية» من أرقام دولية أو مخفية. جهات اتصالك دايماً ترن.</span></div><div class="sw '+(on?'on':'')+'" onclick="csToggle()"></div></div>';
+ if(on){
+  var opt=function(k,v,t,d){return '<div class="row"><div class="t"><b>'+t+'</b><span>'+d+'</span></div><div class="sw '+(v?'on':'')+'" onclick="M.csSet(\''+k+'\','+(!v)+');renderCs()"></div></div>'};
+  h+=opt('csIntl',s.intl,'🌍 الأرقام الدولية المجهولة','أي رقم مو +965 ومو بجهات الاتصال')+opt('csHidden',s.hidden,'🙈 الأرقام المخفية','اللي ما يطلع رقمهم')+opt('csUnknown',s.unknown,'🔒 كل رقم مو بجهات الاتصال','قوي: حتى الأرقام الكويتية الغريبة');
+  if(!s.contacts)h+='<div class="note" style="color:#FBBF24;margin-top:8px">⚠️ عطه إذن جهات الاتصال، وإلا ربعك اللي برا الكويت بينقطعون بعد.</div><button class="btn" style="background:#B45309" onclick="M.csContacts()">👥 عطه الإذن</button>';
+  h+='<div class="note" style="margin-top:8px">قطع '+(s.count||0)+' مكالمة. المكالمات المقطوعة تطلع بسجل المكالمات عادي.</div><div style="display:flex;gap:8px"><button class="btn s" style="margin:4px 0" onclick="csLogSheet()">📋 المقطوعة ('+(s.log||[]).length+')</button><button class="btn s" style="margin:4px 0" onclick="csListSheet()">✍️ أرقامي ('+((s.block||[]).length+(s.allow||[]).length)+')</button></div>'}
+ c.innerHTML=h}
+function csToggle(){var s=J(M.csState())||{};if(s.on&&s.role){askPin('إيقاف منع المكالمات',function(){M.csSet('cs',false);renderCs()});return}
+ M.csSet('cs',true);if(!s.role){M.csRole();toast('اختار «مانع» كبرنامج فحص المكالمات')}if(!s.contacts)setTimeout(function(){M.csContacts()},800);renderCs()}
+function csLogSheet(){var s=J(M.csState())||{};var l=s.log||[];
+ var h='<div style="max-height:75vh;overflow:auto"><b style="font-size:17px">📋 المكالمات المقطوعة</b>'+(l.length?'':'<div class="note" style="margin:10px 0">ما في شي.</div>')+
+  l.map(function(e,i){return '<div class="row"><div class="t"><b dir="ltr" style="text-align:right">'+esc(e.n)+'</b><span>'+esc(e.w)+' • '+new Date(e.t).toLocaleString('en-GB',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+'</span></div>'+(e.n!=='مخفي'?'<span class="chip" onclick="M.csList(\'csAllow\',\''+esc(e.n)+'\',true);toast(\'✅ هالرقم بيرن دايماً\')">✅ خله يرن</span>':'')+'</div>'}).join('')+
+  '</div>'+(l.length?'<button class="btn s" onclick="M.csClear();closeSheet();renderCs()">🗑️ امسح القائمة</button>':'')+'<button class="btn s" onclick="closeSheet()">سكّر</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function csListSheet(){var s=J(M.csState())||{};
+ var it=function(kind,n,ic){return '<span class="chip" dir="ltr" onclick="M.csList(\''+kind+'\',\''+esc(n)+'\',false);csListSheet()">'+ic+' '+esc(n)+' ✕</span>'};
+ var h='<b style="font-size:17px">✍️ أرقامي</b><div class="note" style="margin:4px 0 8px">امنع رقم، أو بداية كاملة بنجمة: <span dir="ltr">+234*</span> يمنع كل نيجيريا. والمسموح يرن دايماً.</div><input id="csNum" placeholder="+44 7700 900123 أو +92*" inputmode="tel">'+
+  '<div style="display:flex;gap:8px"><button class="btn r" style="margin:8px 0" onclick="csAdd(\'csBlock\')">🚫 امنعه</button><button class="btn g" style="margin:8px 0" onclick="csAdd(\'csAllow\')">✅ اسمح له</button></div>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:6px">'+(s.block||[]).map(function(n){return it('csBlock',n,'🚫')}).concat((s.allow||[]).map(function(n){return it('csAllow',n,'✅')})).join('')+'</div><button class="btn s" onclick="closeSheet();renderCs()">سكّر</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function csAdd(k){var v=M.csList(k,$('csNum').value,true);if(!v){toast('اكتب رقم صحيح');return}toast((k==='csBlock'?'🚫 ':'✅ ')+v);csListSheet()}
 </script>
 </body>
 </html>

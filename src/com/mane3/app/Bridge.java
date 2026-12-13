@@ -163,6 +163,7 @@ public class Bridge {
             Set<String> ex = p().getStringSet("excluded", new HashSet<String>());
             Set<String> fw = p().getStringSet("fw", new HashSet<String>());
             Set<String> fwm = p().getStringSet("fwm", new HashSet<String>());
+            Set<String> alk = p().getStringSet("alock", new HashSet<String>());
             TreeMap<String, String> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             for (ResolveInfo r : ri) {
                 String pkg = r.activityInfo.packageName;
@@ -179,6 +180,7 @@ public class Bridge {
                 o.put("ex", ex.contains(e.getValue()));
                 o.put("fw", fw.contains(e.getValue()));
                 o.put("fwm", fwm.contains(e.getValue()));
+                o.put("lock", alk.contains(e.getValue()));
                 arr.put(o);
             }
             return arr.toString();
@@ -320,6 +322,60 @@ public class Bridge {
     @JavascriptInterface public void wifiPerm() {
         a.runOnUiThread(new Runnable() { public void run() { a.askLocation(); } });
     }
+
+    // 🕵️ privacy scan / 📊 data per app (async → JS onPrivacy / onData)
+    @JavascriptInterface public void privacyScan() {
+        new Thread(new Runnable() { public void run() { a.js("onPrivacy(" + Privacy.scan(c) + ")"); } }).start();
+    }
+    @JavascriptInterface public void dataUsage(final int period) {
+        new Thread(new Runnable() { public void run() { a.js("onData(" + Privacy.data(c, period) + ")"); } }).start();
+    }
+    @JavascriptInterface public void appSettings(String pkg) {
+        try { a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg))); } catch (Exception ignored) {}
+    }
+
+    // 🔐 app lock
+    @JavascriptInterface public void setAppLock(String pkg, boolean on) {
+        Set<String> s = new HashSet<>(p().getStringSet("alock", new HashSet<String>()));
+        if (on) s.add(pkg); else s.remove(pkg);
+        p().edit().putStringSet("alock", s).apply();
+    }
+    @JavascriptInterface public boolean overlayOk() { return LockActivity.canShow(c); }
+    @JavascriptInterface public void overlaySettings() {
+        try { a.startActivity(new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", android.net.Uri.parse("package:" + c.getPackageName()))); } catch (Exception ignored) {}
+    }
+
+    // 📵 call blocker
+    @JavascriptInterface public String csState() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("on", p().getBoolean("cs", false)).put("role", CallBlocker.roleHeld(c)).put("supported", android.os.Build.VERSION.SDK_INT >= 29)
+             .put("contacts", c.checkSelfPermission("android.permission.READ_CONTACTS") == PackageManager.PERMISSION_GRANTED)
+             .put("hidden", p().getBoolean("csHidden", true)).put("intl", p().getBoolean("csIntl", true)).put("unknown", p().getBoolean("csUnknown", false))
+             .put("count", p().getLong("csCount", 0)).put("log", new JSONArray(p().getString("csLog", "[]")))
+             .put("block", new JSONArray(p().getStringSet("csBlock", new HashSet<String>()))).put("allow", new JSONArray(p().getStringSet("csAllow", new HashSet<String>())));
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void csSet(String key, boolean on) {
+        if (key.equals("cs") || key.equals("csHidden") || key.equals("csIntl") || key.equals("csUnknown")) p().edit().putBoolean(key, on).apply();
+    }
+    /** kind = csBlock | csAllow */
+    @JavascriptInterface public String csList(String kind, String num, boolean add) {
+        if (!kind.equals("csBlock") && !kind.equals("csAllow")) return "";
+        String n = num == null ? "" : num.trim();
+        boolean star = n.endsWith("*");
+        String v = CallBlocker.norm(star ? n.substring(0, n.length() - 1) : n);
+        if (v.replace("+", "").length() < 2) return "";
+        if (star) v += "*";
+        Set<String> s = new HashSet<>(p().getStringSet(kind, new HashSet<String>()));
+        if (add) s.add(v); else { s.remove(v); s.remove(num); }
+        p().edit().putStringSet(kind, s).apply();
+        return v;
+    }
+    @JavascriptInterface public void csClear() { p().edit().putString("csLog", "[]").apply(); }
+    @JavascriptInterface public void csRole() { a.runOnUiThread(new Runnable() { public void run() { a.askCallRole(); } }); }
+    @JavascriptInterface public void csContacts() { a.runOnUiThread(new Runnable() { public void run() { a.requestPermissions(new String[]{"android.permission.READ_CONTACTS"}, 23); } }); }
 
     @JavascriptInterface public void vpnSettings() {
         try { a.startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); } catch (Exception ignored) {}

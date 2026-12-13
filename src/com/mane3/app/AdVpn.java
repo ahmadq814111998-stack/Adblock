@@ -318,6 +318,19 @@ public class AdVpn extends VpnService implements Runnable {
                             if (running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }
                         }
                     }
+                    if (k % 5 == 0) alock = LockActivity.locked(AdVpn.this);
+                    if (!alock.isEmpty() && usageOk(AdVpn.this)) {   // 🔐 app lock
+                        String fg = foreground();
+                        if (fg != null) {
+                            if (alock.contains(fg)) {
+                                if (!fg.equals(LockActivity.unlocked) && System.currentTimeMillis() - LockActivity.shownAt > 1500 && LockActivity.canShow(AdVpn.this)) {
+                                    LockActivity.shownAt = System.currentTimeMillis();
+                                    try { startActivity(new Intent(AdVpn.this, LockActivity.class).putExtra("pkg", fg)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_SINGLE_TOP)); } catch (Exception ignored) {}
+                                }
+                            } else if (!fg.equals(getPackageName())) LockActivity.unlocked = null;
+                        }
+                    }
                     if (k % 8 == 3) {
                         boolean again = netCheck(k % 40 == 3);
                         if (again && running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }
@@ -595,6 +608,7 @@ public class AdVpn extends VpnService implements Runnable {
 
     volatile Set<String> fw = new HashSet<>();
     volatile Set<String> fwm = new HashSet<>();
+    volatile Set<String> alock = new HashSet<>();
 
     // ---------- 📶 mobile data vs Wi-Fi, 🏠 Wi-Fi profiles ----------
     public static volatile boolean onCell = false;
