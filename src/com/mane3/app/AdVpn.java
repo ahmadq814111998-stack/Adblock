@@ -141,6 +141,7 @@ public class AdVpn extends VpnService implements Runnable {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        Crash.install(this);
         String a = intent == null ? null : intent.getAction();
         if (STOP.equals(a)) { fullStop(); return START_NOT_STICKY; }
         wanted = true;

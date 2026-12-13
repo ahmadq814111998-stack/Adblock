@@ -57,6 +57,7 @@ nav a.on{color:var(--acc)}
 <!-- HOME -->
 <section class="page on" id="p-home">
   <div class="card" id="updBox" style="display:none;border-color:#38BDF8;background:#0C2A44"></div>
+  <div class="card" id="hcHome" style="display:none;border-color:#F59E0B;background:#2A1F0C"></div>
   <div class="big" id="big" onclick="bigToggle()"><span id="bigT">شغّل</span><small id="bigS"></small></div>
   <div class="st" id="st"></div>
   <button class="btn" style="background:#0369A1;font-size:17px;margin-top:14px" onclick="M.browser()">🌐 افتح متصفح مانع</button>
@@ -154,6 +155,8 @@ nav a.on{color:var(--acc)}
 
 <!-- SETTINGS -->
 <section class="page" id="p-dns">
+  <h3>✅ فحص البرنامج</h3>
+  <div class="card" id="hcCard"></div>
   <h3>📤 شارك مانع</h3>
   <div class="card">
     <div class="note">أرسل البرنامج لأهلك وربعك.</div>
@@ -432,7 +435,7 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns'){renderAdm();renderNf();renderWifi();renderCs()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='home')renderHcHome();if(cur==='dns'){renderHc();renderAdm();renderNf();renderWifi();renderCs()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);
@@ -547,6 +550,24 @@ function csListSheet(){var s=J(M.csState())||{};
   '<div style="display:flex;flex-wrap:wrap;gap:6px">'+(s.block||[]).map(function(n){return it('csBlock',n,'🚫')}).concat((s.allow||[]).map(function(n){return it('csAllow',n,'✅')})).join('')+'</div><button class="btn s" onclick="closeSheet();renderCs()">سكّر</button>';
  $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
 function csAdd(k){var v=M.csList(k,$('csNum').value,true);if(!v){toast('اكتب رقم صحيح');return}toast((k==='csBlock'?'🚫 ':'✅ ')+v);csListSheet()}
+
+// ✅ health check + 🐞 crashes
+var __hc=null,__hcAt=0;function hcGet(force){if(force||!__hc||Date.now()-__hcAt>5000){__hc=J(M.health())||[];__hcAt=Date.now()}return __hc}
+function hcBad(l){return l.filter(function(x){return !x.ok&&x.need!==false&&x.fix})}
+function hcFix(id){if(id==='vpn'){var s=J(M.state())||{};if(!s.on)M.toggle();else{M.toggle();setTimeout(function(){M.toggle()},900)}}
+ else if(id==='lists'){M.updateAll();toast('⏳ أحمّل القوائم…')}else if(id==='pin'){pinSetup()}else M.fix(id);setTimeout(function(){hcGet(true);renderHc();renderHcHome()},1500)}
+function hcText(){return hcGet(true).map(function(x){return (x.ok?'✅ ':'❌ ')+x.label+(x.ok?'':' — '+x.why)}).join('\n')}
+function renderHcHome(){var c=$('hcHome');if(!c)return;var b=hcBad(hcGet());var cr=J(M.crashState())||{};var h='';
+ if(cr.isNew)h+='<b>🐞 البرنامج طفى قبل شوي</b><div class="note">أرسل لي التقرير عشان أصلّحه.</div><div style="display:flex;gap:8px"><button class="btn" style="margin:6px 0;background:#B45309" onclick="M.sendReport(\'copy\',hcText())">📋 انسخ التقرير</button><button class="btn s" style="margin:6px 0" onclick="M.crashSeen();renderHcHome()">لاحقاً</button></div>';
+ if(b.length)h+=(h?'<div style="height:8px"></div>':'')+'<b>⚠️ '+(b.length===1?'شي واحد يحتاج':b.length+' أشياء تحتاج')+' تصليح</b>'+b.slice(0,3).map(function(x){return '<div class="row"><div class="t"><b>'+x.label+'</b><span>'+x.why+'</span></div><button class="btn" style="width:auto;margin:0;padding:8px 14px;background:#B45309" onclick="hcFix(\''+x.id+'\')">صلّحه</button></div>'}).join('')+(b.length>3?'<div class="note" onclick="show(\'dns\')">والباقي في ⚙️ ←</div>':'');
+ c.style.display=h?'block':'none';if(c.__h!==h){c.innerHTML=h;c.__h=h}}
+function renderHc(){var c=$('hcCard');if(!c)return;var l=hcGet();var cr=J(M.crashState())||{};
+ var h='<div class="note">كل ميزة شغّالة ولا لا. اضغط «صلّحه» على اللي فيه ❌.</div>'+l.map(function(x){var opt=!x.ok&&x.need===false;
+  return '<div class="row"><div class="t"><b>'+(x.ok?'✅':opt?'⚪':'❌')+' '+x.label+'</b>'+(x.ok?'':'<span>'+x.why+'</span>')+'</div>'+(!x.ok&&x.fix?'<button class="btn" style="width:auto;margin:0;padding:8px 14px;background:'+(opt?'#334155':'#B45309')+'" onclick="hcFix(\''+x.id+'\')">صلّحه</button>':'')+'</div>'}).join('')+
+  '<div class="row"><div class="t"><b>🐞 الأعطال</b><span>'+(cr.n?'طفى '+cr.n+' مرة • آخر مرة '+new Date(cr.at).toLocaleString('en-GB',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'ما صار ولا عطل 👍')+'</span></div></div>'+
+  '<div class="note">إذا شي ما ضبط، أرسل لي التقرير: فيه نوع التلفون والفحص والأعطال وآخر رسائل البرنامج. تقدر تشوفه قبل ما ترسله.</div><div style="display:flex;gap:8px"><button class="btn" style="margin:6px 0" onclick="M.sendReport(\'copy\',hcText())">📋 انسخ التقرير</button><button class="btn s" style="margin:6px 0" onclick="M.sendReport(\'share\',hcText())">📤 أرسله</button></div>'+
+  (cr.n?'<button class="btn s" onclick="M.crashClear();renderHc()">🗑️ امسح الأعطال</button>':'');
+ if(c.__h!==h){c.innerHTML=h;c.__h=h}}
 </script>
 </body>
 </html>

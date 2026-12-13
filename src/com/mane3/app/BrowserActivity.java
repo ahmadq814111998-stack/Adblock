@@ -943,6 +943,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Crash.install(this);
         dp = getResources().getDisplayMetrics().density;
         getWindow().setStatusBarColor(Color.parseColor("#0B1220"));
         getWindow().setNavigationBarColor(Color.parseColor("#0B1220"));

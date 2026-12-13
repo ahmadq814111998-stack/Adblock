@@ -377,6 +377,94 @@ public class Bridge {
     @JavascriptInterface public void csRole() { a.runOnUiThread(new Runnable() { public void run() { a.askCallRole(); } }); }
     @JavascriptInterface public void csContacts() { a.runOnUiThread(new Runnable() { public void run() { a.requestPermissions(new String[]{"android.permission.READ_CONTACTS"}, 23); } }); }
 
+    // ✅ health check: [{id,label,ok,why,fix}] only for things that matter now
+    static JSONObject hi(String id, String label, boolean ok, String why, String fix) throws Exception {
+        return new JSONObject().put("id", id).put("label", label).put("ok", ok).put("why", why).put("fix", fix);
+    }
+    boolean perm(String p0) { return c.checkSelfPermission(p0) == PackageManager.PERMISSION_GRANTED; }
+
+    @JavascriptInterface public String health() {
+        JSONArray a0 = new JSONArray();
+        try {
+            SharedPreferences sp = p();
+            boolean prepared = android.net.VpnService.prepare(c) == null;
+            a0.put(hi("vpn", "🛡️ المانع شغّال", AdVpn.wanted && (AdVpn.running || AdVpn.pausedFor != null) && prepared,
+                !prepared ? "ما وافقت على اتصال VPN أو برنامج VPN ثاني أخذ مكانه" : !AdVpn.wanted ? "المانع طافي" : "النفق طافي، اضغط عشان يرجع", "vpn"));
+            a0.put(hi("lists", "📚 قوائم المنع محمّلة", Rules.count > 100000, "القوائم ما تحمّلت كلها (" + Rules.count + ")", "lists"));
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                a0.put(hi("battery", "🔋 البطارية ما توقّف المانع", pm.isIgnoringBatteryOptimizations(c.getPackageName()), "توفير البطارية ممكن يطفّي المانع وانت مو منتبه", "battery"));
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) a0.put(hi("notif", "🔔 الإشعارات", perm("android.permission.POST_NOTIFICATIONS"), "ما يقدر يقولك إذا خلص وقت برنامج أو نزل تحديث", "notif"));
+            String pdns = null;
+            try { pdns = Settings.Global.getString(c.getContentResolver(), "private_dns_mode"); } catch (Exception ignored) {}
+            if (pdns != null) a0.put(hi("pdns", "🌐 «DNS الخاص» بإعدادات التلفون طافي", !"hostname".equals(pdns), "DNS الخاص يخلي التلفون يتجاوز المانع", "pdns"));
+            boolean usage = AdVpn.usageOk(c);
+            boolean needUsage = !sp.getStringSet("excluded", new HashSet<String>()).isEmpty() || !Limits.get(c).isEmpty() || !sp.getStringSet("alock", new HashSet<String>()).isEmpty();
+            a0.put(hi("usage", "📊 إذن الاستخدام", usage, needUsage ? "لازم عشان إيقاف البنوك والحد اليومي وقفل البرامج" : "يحتاجه استهلاك النت وفحص الخصوصية", "usage").put("need", needUsage));
+            if (!sp.getStringSet("alock", new HashSet<String>()).isEmpty()) {
+                a0.put(hi("pin", "🔢 رقم سري (لقفل البرامج)", PinLock.has(c), "بدون رقم سري القفل ما يشتغل", "pin"));
+                a0.put(hi("overlay", "🔐 الظهور فوق التطبيقات", LockActivity.canShow(c), "بدونه شاشة القفل ما تطلع فوق البرنامج", "overlay"));
+            }
+            if (sp.getBoolean("nf", false)) a0.put(hi("nf", "🔕 إذن قراءة الإشعارات", NotifFilter.granted(c), "فلتر إشعارات الدعايات ما يقدر يشتغل", "nf"));
+            if (sp.getBoolean("cs", false)) {
+                a0.put(hi("cs", "📵 مانع برنامج فحص المكالمات", CallBlocker.roleHeld(c), "قطع مكالمات النصب ما يشتغل", "cs"));
+                a0.put(hi("con", "👥 جهات الاتصال", perm("android.permission.READ_CONTACTS"), "ربعك اللي برا ممكن ينقطعون", "con"));
+            }
+            if (AdVpn.wifiRules(c).length() > 0) {
+                boolean bg = android.os.Build.VERSION.SDK_INT < 29 || perm("android.permission.ACCESS_BACKGROUND_LOCATION");
+                a0.put(hi("loc", "📍 الموقع «طوال الوقت» (للواي فاي)", perm("android.permission.ACCESS_FINE_LOCATION") && bg, "ما يعرف اسم الواي فاي", "loc"));
+                boolean locOn = true;
+                try { if (android.os.Build.VERSION.SDK_INT >= 28) locOn = ((android.location.LocationManager) c.getSystemService(Context.LOCATION_SERVICE)).isLocationEnabled(); } catch (Exception ignored) {}
+                a0.put(hi("locon", "📍 الموقع (Location) شغّال", locOn, "إذا طافي ما يشوف اسم الواي فاي", "locon"));
+            }
+            if (p().getBoolean("sch_on", false) || !Limits.get(c).isEmpty() || !sp.getStringSet("fw", new HashSet<String>()).isEmpty() || !sp.getStringSet("fwm", new HashSet<String>()).isEmpty())
+                a0.put(hi("android10", "📱 أندرويد 10 أو أحدث", android.os.Build.VERSION.SDK_INT >= 29, "قطع النت عن برنامج والحد اليومي يحتاجون أندرويد 10", ""));
+        } catch (Exception ignored) {}
+        return a0.toString();
+    }
+
+    @JavascriptInterface public void fix(String id) {
+        try {
+            if (id.equals("battery")) a.startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + c.getPackageName())));
+            else if (id.equals("notif")) a.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9);
+            else if (id.equals("pdns")) a.startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+            else if (id.equals("usage")) usageSettings();
+            else if (id.equals("overlay")) overlaySettings();
+            else if (id.equals("nf")) nfAccess();
+            else if (id.equals("cs")) csRole();
+            else if (id.equals("con")) csContacts();
+            else if (id.equals("loc")) wifiPerm();
+            else if (id.equals("locon")) a.startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        } catch (Exception ignored) {}
+    }
+
+    // 🐞 crash log
+    @JavascriptInterface public String crashState() {
+        try { return new JSONObject().put("n", p().getInt("crashes", 0)).put("at", p().getLong("crashAt", 0)).put("isNew", p().getBoolean("crashNew", false)).toString(); }
+        catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void crashSeen() { p().edit().putBoolean("crashNew", false).apply(); }
+    @JavascriptInterface public void crashClear() { Crash.clear(c); }
+    /** how = share | copy ; healthText = the check as text (from the page) */
+    @JavascriptInterface public void sendReport(final String how, final String healthText) {
+        new Thread(new Runnable() { public void run() {
+            final String r = Crash.report(c, healthText);
+            a.runOnUiThread(new Runnable() { public void run() {
+                try {
+                    if ("copy".equals(how)) {
+                        ((android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("report", r));
+                        a.js("toast('📋 نسخت التقرير • الصقه لي بالمحادثة')");
+                    } else {
+                        Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "تقرير مانع").putExtra(Intent.EXTRA_TEXT, r);
+                        a.startActivity(Intent.createChooser(s, "أرسل التقرير"));
+                    }
+                    p().edit().putBoolean("crashNew", false).apply();
+                } catch (Exception ignored) {}
+            }});
+        }}).start();
+    }
+
     @JavascriptInterface public void vpnSettings() {
         try { a.startActivity(new Intent(Settings.ACTION_VPN_SETTINGS)); } catch (Exception ignored) {}
     }
