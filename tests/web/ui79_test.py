@@ -6,11 +6,11 @@ MOCK = r"""
 window.__errs=[];window.addEventListener('error',e=>__errs.push(e.message));
 var known={state:()=>JSON.stringify({on:true,running:true,clean:false,blocked:5,total:50}),
  stats:()=>JSON.stringify({days:[['2026-12-07',10],['2026-12-08',20],['2026-12-09',5],['2026-12-10',0],['2026-12-11',30],['2026-12-12',40],['2026-12-13',12]],top:[['doubleclick.net',9]],total:117}),
- appStats:()=>JSON.stringify([{pkg:'com.zhiliaoapp.musically',label:'TikTok',asked:900,blocked:320,top:[['ads.tiktok.com',200],['mon.byteoversea.com',120]]},{pkg:'com.habby.survivor',label:'Survivor!.io',asked:300,blocked:150,top:[['applovin.com',150]]},{pkg:'x',label:'Clean',asked:20,blocked:0,top:[]}]),
+ appStats:()=>JSON.stringify([{pkg:'com.zhiliaoapp.musically',label:'TikTok',asked:900,blocked:320,top:[['ads.tiktok.com',200],['mon.byteoversea.com',120]],allowed:[['api.tiktokv.com',500]],fw:false},{pkg:'com.habby.survivor',label:'Survivor!.io',asked:300,blocked:150,top:[['applovin.com',150]]},{pkg:'x',label:'Clean',asked:20,blocked:0,top:[]}]),
  appsSupported:()=>true, safe:()=>false, doh:()=>true, dohState:()=>'ok', strict:()=>true, hasPin:()=>false,
  log:()=>JSON.stringify([[Date.now(),'ads.tiktok.com','b','TikTok'],[Date.now(),'www.google.com','ss','Chrome'],[Date.now(),'old.com','a']]),
  servers:()=>JSON.stringify([{id:'adguard',name:'AdGuard',ip:'94.140.14.14',on:true,kind:'ads'}]),
- lists:()=>'[]',custom:()=>'{"allow":[],"block":[]}',apps:()=>'[]',schedule:()=>'{}',upd:()=>'{}',engine:()=>'{}',version:()=>'7.9',firstRun:()=>false};
+ lists:()=>'[]',custom:()=>'{"allow":[],"block":[]}',apps:()=>JSON.stringify([{pkg:'com.game',label:'Game',ex:false,fw:false},{pkg:'com.bank',label:'Bank',ex:true,fw:false}]),setFirewall:(p,on)=>{window.__fw=[p,on]},schedule:()=>'{}',upd:()=>'{}',engine:()=>'{}',version:()=>'7.9',firstRun:()=>false};
 window.M=new Proxy({}, {get:(t,k)=>known[k]||(()=>'')});
 """
 with sync_playwright() as p:
@@ -29,5 +29,10 @@ with sync_playwright() as p:
     pg.evaluate("closeSheet();lf='';renderLog()")
     lg = pg.inner_text('#log'); print(lg); assert '📱 TikTok' in lg
     pg.evaluate("renderSrv()"); d = pg.inner_text('#dohLine'); print(d); assert 'مشفّر' in d
+    pg.evaluate("appPick(0)"); s2 = pg.inner_text('#sheetIn'); assert 'api.tiktokv.com' in s2 and 'اقطع النت' in s2
+    pg.click('#sheetIn .btn.r'); assert pg.evaluate('__fw') == ['com.zhiliaoapp.musically', True]
+    pg.evaluate("appsCache=J(M.apps());$('aq').value='';renderApps()")
+    pg.evaluate("fwApp('com.game')"); assert pg.evaluate('__fw') == ['com.game', True]
+    assert 'النت مقطوع' in pg.inner_text('#apps'), pg.inner_text('#apps')
     print('errors', pg.evaluate('__errs')); assert not pg.evaluate('__errs')
     print('UI OK'); b.close()

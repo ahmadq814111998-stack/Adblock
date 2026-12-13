@@ -161,6 +161,7 @@ public class Bridge {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             List<ResolveInfo> ri = pm.queryIntentActivities(i, 0);
             Set<String> ex = p().getStringSet("excluded", new HashSet<String>());
+            Set<String> fw = p().getStringSet("fw", new HashSet<String>());
             TreeMap<String, String> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             for (ResolveInfo r : ri) {
                 String pkg = r.activityInfo.packageName;
@@ -175,6 +176,7 @@ public class Bridge {
                 o.put("pkg", e.getValue());
                 o.put("label", e.getKey().substring(0, e.getKey().indexOf('\u0000')));
                 o.put("ex", ex.contains(e.getValue()));
+                o.put("fw", fw.contains(e.getValue()));
                 arr.put(o);
             }
             return arr.toString();
@@ -185,6 +187,14 @@ public class Bridge {
         Set<String> s = new HashSet<>(p().getStringSet("excluded", new HashSet<String>()));
         if (on) s.add(pkg); else s.remove(pkg);
         p().edit().putStringSet("excluded", s).apply();
+        a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+    }
+
+    /** 🚫 cut this app's internet (all its DNS answers 0.0.0.0). */
+    @JavascriptInterface public void setFirewall(String pkg, boolean on) {
+        Set<String> s = new HashSet<>(p().getStringSet("fw", new HashSet<String>()));
+        if (on) s.add(pkg); else s.remove(pkg);
+        p().edit().putStringSet("fw", s).apply();
         a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
     }
 
@@ -374,7 +384,8 @@ public class Bridge {
                 JSONArray e = in.getJSONArray(i);
                 JSONObject o = new JSONObject();
                 o.put("pkg", e.getString(0)); o.put("label", appName(e.getString(0)));
-                o.put("asked", e.getInt(1)); o.put("blocked", e.getInt(2)); o.put("top", e.getJSONArray(3));
+                o.put("asked", e.getInt(1)); o.put("blocked", e.getInt(2)); o.put("top", e.getJSONArray(3)); o.put("allowed", e.getJSONArray(4));
+                o.put("fw", p().getStringSet("fw", new HashSet<String>()).contains(e.getString(0)));
                 out.put(o);
             }
             return out.toString();

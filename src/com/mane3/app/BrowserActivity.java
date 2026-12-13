@@ -292,6 +292,7 @@ public class BrowserActivity extends Activity {
             + ";window.__dtap=" + getSharedPreferences("b", 0).getBoolean("dtap", true)
             + ";window.__autonext=" + getSharedPreferences("b", 0).getBoolean("autonext", true)
             + ";window.__sb=" + getSharedPreferences("b", 0).getBoolean("sb", true)
+            + ";window.__nosh=" + getSharedPreferences("b", 0).getBoolean("nosh", false)
             + ";window.__cos=" + org.json.JSONObject.quote(Filters.css(host == null ? "" : host, host != null && host.equals(pageHost) ? pageFlags : 0, !isStealth()))
             + ";window.__dark=" + darkOn() + ";window.__intro=" + introFor(pageHost) + ";window.__cine=" + (zoomMode > 0 || customView != null) + ";";
     }
@@ -1737,6 +1738,7 @@ public class BrowserActivity extends Activity {
             "👉 التقديم بالسحب يمين ويسار: " + (getSharedPreferences("b", 0).getBoolean("gest", false) ? "شغّال ✅" : "طافي"),
             "⏭️ الحلقة الجاية",
             "▶️ الحلقة الجاية تبدا بروحها: " + (getSharedPreferences("b", 0).getBoolean("autonext", true) ? "شغّال ✅" : "طافي"),
+"🚫 اخفي Shorts و Reels (يوتيوب وانستقرام): " + (getSharedPreferences("b", 0).getBoolean("nosh", false) ? "مخفية ✅" : "طافي"),
             "🎬 قفز إعلانات اليوتيوبرز داخل الفيديو: " + (getSharedPreferences("b", 0).getBoolean("sb", true) ? "شغّال ✅" : "طافي"),
             "🧹 امسح السجل لما أسكّر المتصفح: " + (wipeOn() ? "شغّال ✅" : "طافي"),
             "🖨️ احفظ الصفحة PDF",
@@ -1766,6 +1768,7 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("🌙")) { bp.edit().putBoolean("dark", !darkOn()).apply(); toast(darkOn() ? "🌙 الوضع الليلي شغّال" : "انطفى الوضع الليلي"); for (Tab t : tabs) if (t.view != null) t.view.reload(); }
             else if (it.startsWith("⏲️")) sleepDialog();
             else if (it.startsWith("⏭️ تخطّي")) introDialog();
+            else if (it.startsWith("🚫 اخفي")) { boolean on = !bp.getBoolean("nosh", false); bp.edit().putBoolean("nosh", on).apply(); toast(on ? "🚫 انخفت الشورتس والريلز" : "رجعت الشورتس والريلز"); for (Tab t : tabs) if (t.view != null) t.view.reload(); }
             else if (it.startsWith("🎬")) { boolean on = !bp.getBoolean("sb", true); bp.edit().putBoolean("sb", on).apply(); toast(on ? "🎬 بيقفز فقرات الإعلان اللي يقولها اليوتيوبر" : "انطفى قفز إعلانات اليوتيوبرز");
                 for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__sb=" + on, null); }
             else if (it.startsWith("👆👆")) { boolean on = !bp.getBoolean("dtap", true); bp.edit().putBoolean("dtap", on).apply(); toast(on ? "👆👆 الضغطتين شغّالة" : "انطفت الضغطتين");
@@ -1797,8 +1800,8 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("🥷") || it.startsWith("🛡️ رجّع")) toggleStealth();
             else if (it.startsWith("🙈")) wordFilterDialog();
             else if (it.startsWith("🔄")) web.reload();
-            else if (it.startsWith("📤")) share(cur);
-            else if (it.startsWith("🔗")) copy(cur);
+            else if (it.startsWith("📤 شارك الرابط")) share(Clean.url(cur));
+            else if (it.startsWith("🔗")) copy(Clean.url(cur));
             else if (it.startsWith("📱") || it.startsWith("🖥️")) {
                 desktop = !desktop;
                 if (!pageHost.isEmpty()) bp.edit().putBoolean("desk:" + pageHost, desktop).apply();

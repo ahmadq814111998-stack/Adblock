@@ -67,6 +67,39 @@
   if (window.__dark && TOP) css += "html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}"
     + "img,video,picture,canvas,iframe,svg image,[style*='background-image']{filter:invert(1) hue-rotate(180deg)!important}";
   if (OFF) { css = ''; window.__cos = ''; }
+  // 🚫 Shorts / Reels hidden (menu toggle); a Short opens as a normal video, the Reels tab goes home
+  if (window.__nosh && TOP) try {
+    var H = location.hostname;
+    var ns = '';
+    if (/(^|\.)youtube\.com$/.test(H)) ns = 'ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,ytm-shorts-lockup-view-model-v2,ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],'
+      + 'grid-shelf-view-model,ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model),ytd-rich-section-renderer:has([is-shorts]),'
+      + 'ytm-pivot-bar-item-renderer:has(.pivot-shorts),ytd-guide-entry-renderer:has(a[title="Shorts"]),ytd-mini-guide-entry-renderer[aria-label="Shorts"],'
+      + 'ytm-video-with-context-renderer:has(a[href^="/shorts/"]),ytd-video-renderer:has(a[href^="/shorts/"]),ytd-grid-video-renderer:has(a[href^="/shorts/"]),'
+      + 'yt-tab-shape[tab-title="Shorts"],ytm-chip-cloud-chip-renderer:has([aria-label="Shorts"]){display:none!important}';
+    if (/(^|\.)instagram\.com$/.test(H)) ns = 'a[href="/reels/"],a[href^="/reels/"],div:has(> a[href="/reels/"]){display:none!important}';
+    if (/(^|\.)facebook\.com$/.test(H)) ns = 'a[href*="/reel/"],a[href$="/reels/"],[aria-label="Reels"]{display:none!important}';
+    if (ns) {
+      var nse = document.createElement('style'); nse.textContent = ns; (document.head || document.documentElement).appendChild(nse);
+      var noShorts = function () {
+        var m = location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]{11})/);
+        if (m && /youtube/.test(H)) location.replace('/watch?v=' + m[1]);
+        else if (/^\/reels\/?$/.test(location.pathname) && /instagram|facebook/.test(H)) location.replace('/');
+      };
+      noShorts(); setInterval(noShorts, 1000);
+    }
+  } catch (e) {}
+  // 🧹 tracking parameters out of the address (so a copied link is clean too)
+  if (TOP) setTimeout(function () {
+    try {
+      if (!location.search) return;
+      var u = new URL(location.href), ch = false, yt = /(^|\.)(youtube\.com|youtu\.be|spotify\.com)$/.test(u.hostname);
+      Array.from(u.searchParams.keys()).forEach(function (k) {
+        var l = k.toLowerCase();
+        if (/^(utm_[a-z_]+|fbclid|gclid|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|igshid|igsh|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok|_gl)$/.test(l) || (yt && (l === 'si' || l === 'pp' || l === 'feature'))) { u.searchParams.delete(k); ch = true; }
+      });
+      if (ch) history.replaceState(history.state, '', u.toString());
+    } catch (e) {}
+  }, 1500);
   if (window.__cos) try {
     var cs2 = document.createElement('style');
     cs2.id = '__mcos';

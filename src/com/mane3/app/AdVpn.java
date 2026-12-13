@@ -331,6 +331,7 @@ public class AdVpn extends VpnService implements Runnable {
             s = resolved(this, s);
             upstream = new String[]{s[2], s[3], s[2].startsWith("1.") ? "8.8.8.8" : "1.1.1.1"};
             safe = Safe.on(this);
+            fw = new HashSet<>(prefs.getStringSet("fw", new HashSet<String>()));
             Doh old = doh; doh = null; if (old != null) old.shutdown();
             if (prefs.getBoolean("doh", true) && Doh.supports(s[0])) doh = new Doh(this, Doh.URLS.get(s[0]));
             Builder b = new Builder();
@@ -409,6 +410,14 @@ public class AdVpn extends VpnService implements Runnable {
             }
             total.incrementAndGet();
             final String pkg = appOf(q);
+            if (!pkg.isEmpty() && fw.contains(pkg)) {
+                // 🚫 internet cut for this app: every name answers 0.0.0.0
+                log(q.name, "bf", pkg);
+                Stats.app(this, pkg, false, q.name);
+                byte[] resp2 = Dns.wrap(q, Dns.blockedAnswer(q.dns));
+                synchronized (this) { if (out != null && running) out.write(resp2); }
+                return;
+            }
             if (System.currentTimeMillis() < dnsOpenUntil && !Schedule.blocks(this, q.name)) {
                 // 🥷 a stealth site is open in the browser: let its ads load for real (kept off-screen there), no cache either way
                 byte[] open = forwardTo(q.dns, OPEN_UPSTREAM);
@@ -500,6 +509,7 @@ public class AdVpn extends VpnService implements Runnable {
     public static volatile long dnsOpenUntil = 0;
     static final String[] OPEN_UPSTREAM = {"1.1.1.1", "8.8.8.8"};
 
+    volatile Set<String> fw = new HashSet<>();
     volatile Doh doh;
     volatile boolean safe;
 

@@ -30,10 +30,11 @@ public class Stats {
             JSONObject ap = o.optJSONObject("apps");
             if (ap != null) for (Iterator<String> it = ap.keys(); it.hasNext(); ) {
                 String k = it.next(); JSONArray a = ap.getJSONArray(k);
-                HashMap<String, Integer> m = new HashMap<>();
-                JSONObject dm = a.optJSONObject(2);
+                HashMap<String, Integer> m = new HashMap<>(), m2 = new HashMap<>();
+                JSONObject dm = a.optJSONObject(2), dm2 = a.optJSONObject(3);
                 if (dm != null) for (Iterator<String> i2 = dm.keys(); i2.hasNext(); ) { String dk = i2.next(); m.put(dk, dm.getInt(dk)); }
-                apps.put(k, new Object[]{a.getInt(0), a.getInt(1), m});
+                if (dm2 != null) for (Iterator<String> i2 = dm2.keys(); i2.hasNext(); ) { String dk = i2.next(); m2.put(dk, dm2.getInt(dk)); }
+                apps.put(k, new Object[]{a.getInt(0), a.getInt(1), m, m2});
             }
         } catch (Exception ignored) {}
     }
@@ -73,15 +74,13 @@ public class Stats {
         String d = today();
         if (!d.equals(appDay)) { appDay = d; apps.clear(); }
         Object[] e = apps.get(pkg);
-        if (e == null) { if (apps.size() > 400) return; e = new Object[]{0, 0, new HashMap<String, Integer>()}; apps.put(pkg, e); }
+        if (e == null) { if (apps.size() > 400) return; e = new Object[]{0, 0, new HashMap<String, Integer>(), new HashMap<String, Integer>()}; apps.put(pkg, e); }
         e[0] = (Integer) e[0] + 1;
-        if (blockedHit) {
-            e[1] = (Integer) e[1] + 1;
-            HashMap<String, Integer> m = (HashMap<String, Integer>) e[2];
-            String k = domain == null ? "" : domain.toLowerCase(Locale.ROOT);
-            Integer v = m.get(k);
-            if (v != null || m.size() < 40) m.put(k, v == null ? 1 : v + 1);
-        }
+        if (blockedHit) e[1] = (Integer) e[1] + 1;
+        HashMap<String, Integer> m = (HashMap<String, Integer>) e[blockedHit ? 2 : 3];   // blocked / allowed names
+        String k = domain == null ? "" : domain.toLowerCase(Locale.ROOT);
+        Integer v = m.get(k);
+        if (v != null || m.size() < 40) m.put(k, v == null ? 1 : v + 1);
         if (System.currentTimeMillis() - lastFlush > 30000) flush(c);
     }
 
@@ -97,13 +96,17 @@ public class Stats {
             return x != 0 ? x : (Integer) b.getValue()[0] - (Integer) a.getValue()[0]; } });
         for (int i = 0; i < Math.min(40, l.size()); i++) {
             Object[] e = l.get(i).getValue();
-            List<Map.Entry<String, Integer>> dl = new ArrayList<>(((HashMap<String, Integer>) e[2]).entrySet());
-            Collections.sort(dl, new Comparator<Map.Entry<String, Integer>>() { public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) { return b.getValue() - a.getValue(); } });
-            JSONArray ds = new JSONArray();
-            for (int k = 0; k < Math.min(8, dl.size()); k++) ds.put(new JSONArray().put(dl.get(k).getKey()).put(dl.get(k).getValue()));
-            out.put(new JSONArray().put(l.get(i).getKey()).put(e[0]).put(e[1]).put(ds));
+            out.put(new JSONArray().put(l.get(i).getKey()).put(e[0]).put(e[1]).put(topOf((HashMap<String, Integer>) e[2], 8)).put(topOf((HashMap<String, Integer>) e[3], 15)));
         }
         return out;
+    }
+
+    static JSONArray topOf(HashMap<String, Integer> m, int n) {
+        List<Map.Entry<String, Integer>> dl = new ArrayList<>(m.entrySet());
+        Collections.sort(dl, new Comparator<Map.Entry<String, Integer>>() { public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) { return b.getValue() - a.getValue(); } });
+        JSONArray ds = new JSONArray();
+        for (int k = 0; k < Math.min(n, dl.size()); k++) ds.put(new JSONArray().put(dl.get(k).getKey()).put(dl.get(k).getValue()));
+        return ds;
     }
 
     @SuppressWarnings("unchecked")
@@ -124,7 +127,8 @@ public class Stats {
             JSONObject ap = new JSONObject();
             for (Map.Entry<String, Object[]> en : apps.entrySet()) {
                 Object[] e = en.getValue();
-                ap.put(en.getKey(), new JSONArray().put(e[0]).put(e[1]).put(new JSONObject(new HashMap<String, Object>((HashMap<String, Integer>) e[2]))));
+                ap.put(en.getKey(), new JSONArray().put(e[0]).put(e[1]).put(new JSONObject(new HashMap<String, Object>((HashMap<String, Integer>) e[2])))
+                    .put(new JSONObject(new HashMap<String, Object>((HashMap<String, Integer>) e[3]))));
             }
             o.put("appDay", appDay); o.put("apps", ap);
             c.getSharedPreferences("stats", 0).edit().putString("j", o.toString()).apply();

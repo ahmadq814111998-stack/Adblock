@@ -137,7 +137,8 @@ nav a.on{color:var(--acc)}
   <div class="card note" style="line-height:1.9">⏸ <b style="color:#E6EDF7">البرامج اللي تفعّلها هني، المانع يوقف لحاله لما تفتحها، ويرجع يشتغل أول ما تطلع منها.</b><br>
   • حطها للبنوك وأي برنامج يقول <span dir="ltr">VPN detected</span>.<br>
   • <b style="color:#FBBF24">البنوك تفحص أول ما تنفتح:</b> افتحها من زر «▶ افتحه الحين» أو من «📌 الأيقونة» (عليها ⏸ أخضر). المانع يوقف أول، وبعدين يفتح البنك.<br>
-  • وللعبة إذا تبي دعايات المكافآت فيها.</div>
+  • وللعبة إذا تبي دعايات المكافآت فيها.<br>
+  🚫 <b style="color:#E6EDF7">زر «اقطع النت»</b>: البرنامج يشتغل بدون إنترنت، يعني بدون دعايات (زين للألعاب اللي ما تحتاج نت). يحتاج أندرويد 10 أو أحدث.</div>
   <div class="card" id="usageWarn" style="display:none;border-color:#F59E0B">
     <b>⚠️ باقي خطوة وحدة</b>
     <div class="note">عشان المانع يعرف إنك فتحت البنك، لازم تعطيه إذن «الوصول للاستخدام». افتح الإعدادات، اختار «مانع»، وفعّل الإذن.</div>
@@ -237,7 +238,7 @@ function renderLists(){
   '<div class="sw '+(x.on?'on':'')+'" onclick="listToggle(\''+x.id+'\','+(!x.on)+')"></div></div>'});
  $('lists').innerHTML=h+'</div>';
 }
-var ST={ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
+var ST={bf:['#EF4444','مقطوع النت عن هالبرنامج 🚫'],ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
 function renderLog(){
  var q=$('lq').value.trim().toLowerCase(),l=J(M.log(lf))||[],h='';
  l.forEach(function(e){if(q&&e[1].indexOf(q)<0)return;var s=ST[e[2]]||ST.a;
@@ -300,9 +301,14 @@ function renderApps2(){var c=$('appCard');
   '<div style="height:4px;background:#1E293B;border-radius:3px;margin-top:5px"><div style="height:4px;width:'+Math.max(3,Math.round(a.blocked*100/mx))+'%;background:#EF4444;border-radius:3px"></div></div></div>'}).join('')}
 function appPick(i){var a=(window.__apps||[])[i];if(!a)return;
  var h='<b style="font-size:17px">📱 '+esc(a.label)+'</b><div class="note" style="margin:6px 0 10px">اليوم: '+fmt(a.asked)+' طلب، انمنع منها '+fmt(a.blocked)+' ('+Math.round(a.blocked*100/Math.max(1,a.asked))+'%)</div>';
- h+=(a.top||[]).map(function(t){return '<div class="lg" onclick="pick(\''+esc(t[0])+'\',\'b\')"><span class="dot" style="background:#EF4444"></span><span class="d">'+esc(t[0])+'</span><span class="tm">'+fmt(t[1])+'</span></div>'}).join('');
+ if((a.top||[]).length)h+='<div class="note" style="margin-top:4px">⛔ انمنع:</div>';
+ h+=(a.top||[]).map(function(t){return '<div class="lg"><span class="dot" style="background:#EF4444"></span><span class="d">'+esc(t[0])+'</span><span class="tm">'+fmt(t[1])+'</span></div>'}).join('');
+ if((a.allowed||[]).length)h+='<div class="note" style="margin-top:10px">✅ مسموح (اضغط على أي واحد تشك فيه وامنعه):</div>';
+ h+=(a.allowed||[]).map(function(t){return '<div class="lg" onclick="pick(\''+esc(t[0])+'\',\'a\')"><span class="dot" style="background:#22C55E"></span><span class="d">'+esc(t[0])+'</span><span class="tm">'+fmt(t[1])+'</span></div>'}).join('');
+ if(a.pkg&&a.pkg!=='android'&&a.pkg.indexOf('uid:')!==0)h+='<button class="btn r" onclick="fwFromReport(\''+a.pkg+'\','+(!a.fw)+')">'+(a.fw?'🌐 رجّع النت لهالبرنامج':'🚫 اقطع النت عن هالبرنامج كله')+'</button>';
  h+='<button class="btn s" onclick="closeSheet()">تمام</button>';
  $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function fwFromReport(p,on){var go=function(){M.setFirewall(p,on);if(appsCache)appsCache.forEach(function(x){if(x.pkg===p)x.fw=on});closeSheet();toast(on?'🚫 انقطع النت عنه • سكّره وافتحه من جديد':'🌐 رجع النت')};if(!on)askPin('ترجيع النت لبرنامج',go);else go()}
 function renderSrv(){renderDoh();var l=J(M.servers())||[];
  $('srvs').innerHTML=l.map(function(s){var v=SPEED?SPEED[s.id]:null,ms='';
   if(v!=null){var best=Math.min.apply(null,Object.keys(SPEED).map(function(k){return SPEED[k]<0?1e9:SPEED[k]}));
@@ -312,10 +318,14 @@ function renderSrv(){renderDoh();var l=J(M.servers())||[];
   return '<div class="row" onclick="srvPick(\''+s.id+'\')"><div class="t"><b>'+tag+' '+esc(s.name)+ms+'</b><span dir="ltr">'+s.ip+'</span></div><div class="sw '+(s.on?'on':'')+'"></div></div>'}).join('')}
 function loadApps(){if(appsCache)return renderApps();setTimeout(function(){appsCache=J(M.apps())||[];renderApps()},30)}
 function renderApps(){if(!appsCache)return;var q=$('aq').value.trim().toLowerCase();
- var l=appsCache.slice().sort(function(a,b){return (b.ex-a.ex)});
+ var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw)-(a.ex+a.fw)});var fwOk=M.appsSupported();
  $('apps').innerHTML=l.filter(function(a){return !q||a.label.toLowerCase().indexOf(q)>=0||a.pkg.indexOf(q)>=0}).map(function(a){
   return '<div class="row" style="flex-wrap:wrap"><div class="t"><b>'+esc(a.label)+'</b><span dir="ltr">'+esc(a.pkg)+'</span></div><div class="sw '+(a.ex?'on':'')+'" onclick="exApp(\''+a.pkg+'\')"></div>'+
+  (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span></div>':'')+
   (a.ex?'<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn g" style="margin:0;padding:10px" onclick="M.launchSafe(\''+a.pkg+'\')">▶ افتحه الحين</button><button class="btn" style="margin:0;padding:10px" onclick="pin(\''+a.pkg+'\')">📌 أيقونة على الشاشة</button></div>':'')+'</div>'}).join('')||'<div class="note">ما في نتائج</div>'}
+function fwApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;var on=!a0.fw;
+ var go=function(){a0.fw=on;M.setFirewall(p,on);renderApps();toast(on?'🚫 قطعت النت عن '+a0.label+' • سكّره وافتحه من جديد':'🌐 رجع النت لـ '+a0.label)};
+ if(!on)askPin('ترجيع النت لبرنامج',go);else go()}
 function pin(p){var r=M.pinShortcut(p);toast(r==='ok'?'وافق على إضافة الأيقونة 👍':'ما قدرت أضيف الأيقونة • استخدم «افتحه الحين»')}
 function exApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(a0&&!a0.ex&&M.hasPin()){return askPin('استثناء برنامج',function(){exApp2(p)})}exApp2(p)}
 function exApp2(p){appsCache.forEach(function(a){if(a.pkg===p){a.ex=!a.ex;M.setExcluded(p,a.ex)}});renderApps();
