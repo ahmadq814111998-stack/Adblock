@@ -30,6 +30,8 @@ public class Lists {
         // security
         new L("hdoh", "sec", "منع التحايل على المانع", "يمنع البرامج اللي تحاول تتجاوز مانع (DNS مشفّر و VPN وبروكسي)", true, H + "doh-vpn-proxy-bypass-onlydomains.txt"),
         new L("hult", "ads", "HaGeZi Ultimate 🔥", "الأقوى: يمنع أكثر شي، بس ممكن يخرّب بعض المواقع", false, H + "ultimate-onlydomains.txt"),
+        new L("hfake", "sec", "🎣 النصب والمتاجر المزيفة", "متاجر وهمية، احتيال، اشتراكات مخفية (HaGeZi Fake)", true, H + "fake-onlydomains.txt"),
+        new L("parmy", "sec", "🎣 صفحات التصيّد", "صفحات تسرق الحسابات وأرقام البطاقات (Phishing Army)", true, "https://phishing.army/download/phishing_army_blocklist_extended.txt"),
         new L("htif", "sec", "Threat Intelligence", "فيروسات + احتيال + تصيّد + تعدين (كبيرة)", true, H + "tif-onlydomains.txt"),
         // browser filter lists (EasyList syntax): full rules in متصفح مانع, plain domains also go to the device list
         new L("easylist", "browser", "EasyList", "أشهر قائمة دعايات في العالم (قواعد كاملة + إخفاء المربعات)", true, "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt"),
@@ -66,6 +68,10 @@ public class Lists {
         if (!sp.getBoolean("listsV7", false)) {
             s.addAll(Arrays.asList(NEW_DEFAULTS_V7));
             sp.edit().putStringSet("lists", s).putBoolean("listsV7", true).apply();
+        }
+        if (!sp.getBoolean("listsV83", false)) {
+            s.add("hfake"); s.add("parmy");
+            sp.edit().putStringSet("lists", s).putBoolean("listsV83", true).apply();
         }
         return s;
     }

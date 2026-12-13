@@ -318,6 +318,15 @@ public class AdVpn extends VpnService implements Runnable {
                             if (running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }
                         }
                     }
+                    if (k % 8 == 3) {
+                        boolean again = netCheck(k % 40 == 3);
+                        if (again && running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }
+                    }
+                    if (wifiOff != null) {   // 🏠 on a Wi-Fi where the blocker should rest
+                        if (pausedFor == null || !pausedFor.equals(wifiOff)) { pausedFor = wifiOff; stopVpn(); note(); }
+                        Thread.sleep(250);
+                        continue;
+                    } else if (pausedFor != null && pausedFor.startsWith("wifi:")) { pausedFor = null; startVpn(); note(); }
                     if (manualPkg != null) {
                         boolean ok = usageOk(AdVpn.this);
                         String fg = ok ? foreground() : null;
@@ -346,6 +355,7 @@ public class AdVpn extends VpnService implements Runnable {
     }
 
     public static String label(Context c, String pkg) {
+        if (pkg != null && pkg.startsWith("wifi:")) return "واي فاي " + pkg.substring(5);
         try { return c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg, 0)).toString(); }
         catch (Exception e) { return pkg; }
     }
@@ -390,6 +400,7 @@ public class AdVpn extends VpnService implements Runnable {
             upstream = new String[]{s[2], s[3], s[2].startsWith("1.") ? "8.8.8.8" : "1.1.1.1"};
             safe = Safe.on(this);
             fw = new HashSet<>(prefs.getStringSet("fw", new HashSet<String>()));
+            fwm = new HashSet<>(prefs.getStringSet("fwm", new HashSet<String>()));
             Doh old = doh; doh = null; if (old != null) old.shutdown();
             if (prefs.getBoolean("doh", true) && Doh.supports(s[0])) doh = new Doh(this, Doh.URLS.get(s[0]));
             Builder b = new Builder();
@@ -483,6 +494,14 @@ public class AdVpn extends VpnService implements Runnable {
                 synchronized (this) { if (out != null && running) out.write(resp2); }
                 return;
             }
+            if (onCell && !pkg.isEmpty() && fwm.contains(pkg)) {
+                // 📶 this app may use Wi-Fi only: no internet on mobile data
+                log(q.name, "bm", pkg);
+                Stats.app(this, pkg, false, q.name);
+                byte[] resp4 = Dns.wrap(q, Dns.blockedAnswer(q.dns));
+                synchronized (this) { if (out != null && running) out.write(resp4); }
+                return;
+            }
             if (System.currentTimeMillis() < dnsOpenUntil && !Schedule.blocks(this, q.name)) {
                 // 🥷 a stealth site is open in the browser: let its ads load for real (kept off-screen there), no cache either way
                 byte[] open = forwardTo(q.dns, OPEN_UPSTREAM);
@@ -496,7 +515,7 @@ public class AdVpn extends VpnService implements Runnable {
             byte[] answer;
             if (Schedule.blocks(this, q.name)) {
                 answer = Dns.blockedAnswer(q.dns);
-                log(q.name, Schedule.focusOn() ? "bz" : "bt", pkg);
+                log(q.name, Schedule.focusAny() ? "bz" : "bt", pkg);
             } else if (r == Rules.BLOCK_LIST || r == Rules.BLOCK_CUSTOM) {
                 answer = Dns.blockedAnswer(q.dns);
                 blocked.incrementAndGet();
@@ -575,6 +594,62 @@ public class AdVpn extends VpnService implements Runnable {
     static final String[] OPEN_UPSTREAM = {"1.1.1.1", "8.8.8.8"};
 
     volatile Set<String> fw = new HashSet<>();
+    volatile Set<String> fwm = new HashSet<>();
+
+    // ---------- 📶 mobile data vs Wi-Fi, 🏠 Wi-Fi profiles ----------
+    public static volatile boolean onCell = false;
+    public static volatile String ssid = null;       // current Wi-Fi name (needs location permission), null = unknown / not on Wi-Fi
+    static volatile String wifiOff = null;           // "wifi:<name>" while on a Wi-Fi set to «وقّف المانع»
+
+    /** Name of the Wi-Fi we're on, or null (no Wi-Fi, or no location permission / location off). */
+    public static String currentSsid(Context c) {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            android.net.wifi.WifiInfo i = wm.getConnectionInfo();
+            if (i == null || i.getNetworkId() == -1 && i.getSSID() == null) return null;
+            String s = i.getSSID();
+            if (s == null) return null;
+            if (s.startsWith("\"") && s.endsWith("\"") && s.length() >= 2) s = s.substring(1, s.length() - 1);
+            if (s.isEmpty() || s.equals("<unknown ssid>") || s.equals("0x")) return null;
+            return s;
+        } catch (Exception e) { return null; }
+    }
+
+    /** {wifi?, cell?} of the real networks (not VPNs). */
+    public static boolean[] nets(Context c) {
+        boolean wifi = false, cell = false;
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) || !nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
+                if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) wifi = true;
+                if (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) cell = true;
+            }
+        } catch (Exception ignored) {}
+        return new boolean[]{wifi, cell};
+    }
+
+    /** Wi-Fi rules: {name: "off"|"focus"} */
+    public static org.json.JSONObject wifiRules(Context c) {
+        try { return new org.json.JSONObject(c.getSharedPreferences("m", 0).getString("wifi", "{}")); } catch (Exception e) { return new org.json.JSONObject(); }
+    }
+
+    /** Called every ~2 s by the watcher. Returns true when the tunnel should reconnect (apps drop open connections). */
+    boolean netCheck(boolean readSsid) {
+        boolean[] n = nets(this);
+        boolean cell = !n[0] && n[1];
+        boolean again = false;
+        if (cell != onCell) { onCell = cell; synchronized (CACHE) { CACHE.clear(); } if (cell && !fwm.isEmpty()) again = true; }
+        org.json.JSONObject rules = wifiRules(this);
+        if (!n[0]) ssid = null;
+        else if (readSsid || ssid == null) ssid = rules.length() > 0 ? currentSsid(this) : null;
+        String mode = ssid == null ? "" : rules.optString(ssid, "");
+        wifiOff = "off".equals(mode) ? "wifi:" + ssid : null;
+        boolean wf = "focus".equals(mode);
+        if (wf != Schedule.wifiFocus) Schedule.wifiFocus = wf;   // the lock-time check below reconnects
+        return again;
+    }
     volatile Doh doh;
     volatile boolean safe;
 

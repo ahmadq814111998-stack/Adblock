@@ -162,6 +162,7 @@ public class Bridge {
             List<ResolveInfo> ri = pm.queryIntentActivities(i, 0);
             Set<String> ex = p().getStringSet("excluded", new HashSet<String>());
             Set<String> fw = p().getStringSet("fw", new HashSet<String>());
+            Set<String> fwm = p().getStringSet("fwm", new HashSet<String>());
             TreeMap<String, String> m = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             for (ResolveInfo r : ri) {
                 String pkg = r.activityInfo.packageName;
@@ -177,6 +178,7 @@ public class Bridge {
                 o.put("label", e.getKey().substring(0, e.getKey().indexOf('\u0000')));
                 o.put("ex", ex.contains(e.getValue()));
                 o.put("fw", fw.contains(e.getValue()));
+                o.put("fwm", fwm.contains(e.getValue()));
                 arr.put(o);
             }
             return arr.toString();
@@ -231,6 +233,92 @@ public class Bridge {
         if (on) s.add(pkg); else s.remove(pkg);
         p().edit().putStringSet("fw", s).apply();
         a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+    }
+
+    // 📶 Wi-Fi only (no internet on mobile data)
+    @JavascriptInterface public void setWifiOnly(String pkg, boolean on) {
+        Set<String> s = new HashSet<>(p().getStringSet("fwm", new HashSet<String>()));
+        if (on) s.add(pkg); else s.remove(pkg);
+        p().edit().putStringSet("fwm", s).apply();
+        a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+    }
+
+    // 🎣 link check (async → JS onCheck(json))
+    @JavascriptInterface public void checkLink(final String text) {
+        new Thread(new Runnable() { public void run() {
+            try {
+                String url = CheckActivity.firstUrl(text);
+                JSONObject o = new JSONObject();
+                if (url == null) o.put("level", -1);
+                else {
+                    Object[] r = CheckActivity.run(c, url);
+                    Phish.Result pr = (Phish.Result) r[0];
+                    o.put("level", pr.level).put("text", r[1]).put("host", pr.host).put("final", r[2]);
+                }
+                a.js("onCheck(" + o.toString() + ")");
+            } catch (Exception e) { a.js("onCheck({level:-1})"); }
+        }}).start();
+    }
+    @JavascriptInterface public void openInBrowser(String url) {
+        try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).setClass(c, BrowserActivity.class)); } catch (Exception ignored) {}
+    }
+
+    // 🔕 promo notifications
+    @JavascriptInterface public String nfState() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("on", p().getBoolean("nf", false)).put("granted", NotifFilter.granted(c)).put("count", p().getLong("nfCount", 0));
+            o.put("words", p().getString("nfWords", NotifFilter.DEF_WORDS));
+            JSONArray log = new JSONArray(p().getString("nfLog", "[]"));
+            for (int i = 0; i < log.length(); i++) { JSONObject e = log.getJSONObject(i); e.put("l", AdVpn.label(c, e.optString("p"))); }
+            o.put("log", log);
+            JSONArray sk = new JSONArray();
+            for (String k : p().getStringSet("nfSkip", new HashSet<String>())) sk.put(new JSONObject().put("p", k).put("l", AdVpn.label(c, k)));
+            o.put("skip", sk);
+            JSONArray al = new JSONArray();
+            for (String k : p().getStringSet("nfAll", new HashSet<String>())) al.put(new JSONObject().put("p", k).put("l", AdVpn.label(c, k)));
+            o.put("all", al);
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void nfSet(boolean on) { p().edit().putBoolean("nf", on).apply(); }
+    @JavascriptInterface public void nfWords(String w) { p().edit().putString("nfWords", w == null || w.trim().isEmpty() ? NotifFilter.DEF_WORDS : w).apply(); }
+    @JavascriptInterface public void nfAccess() {
+        try { a.startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) {}
+    }
+    /** kind = skip (never filter this app) | all (every notification from it is an ad) */
+    @JavascriptInterface public void nfApp(String kind, String pkg, boolean on) {
+        String key = "all".equals(kind) ? "nfAll" : "nfSkip", other = "all".equals(kind) ? "nfSkip" : "nfAll";
+        Set<String> s = new HashSet<>(p().getStringSet(key, new HashSet<String>()));
+        Set<String> o = new HashSet<>(p().getStringSet(other, new HashSet<String>()));
+        if (on) { s.add(pkg); o.remove(pkg); } else s.remove(pkg);
+        p().edit().putStringSet(key, s).putStringSet(other, o).apply();
+    }
+    @JavascriptInterface public void nfClear() { p().edit().putString("nfLog", "[]").apply(); }
+
+    // 🏠 Wi-Fi profiles
+    @JavascriptInterface public String wifiState() {
+        try {
+            JSONObject o = new JSONObject();
+            boolean loc = c.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED;
+            boolean bg = android.os.Build.VERSION.SDK_INT < 29 || c.checkSelfPermission("android.permission.ACCESS_BACKGROUND_LOCATION") == PackageManager.PERMISSION_GRANTED;
+            boolean[] n = AdVpn.nets(c);
+            String cur = n[0] ? AdVpn.currentSsid(c) : null;
+            o.put("loc", loc).put("bg", bg).put("onWifi", n[0]).put("cur", cur == null ? "" : cur);
+            o.put("rules", AdVpn.wifiRules(c));
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void wifiSet(String name, String mode) {
+        try {
+            JSONObject r = AdVpn.wifiRules(c);
+            if (mode == null || mode.isEmpty()) r.remove(name); else r.put(name, mode);
+            p().edit().putString("wifi", r.toString()).apply();
+            AdVpn.ssid = null;   // re-read now
+        } catch (Exception ignored) {}
+    }
+    @JavascriptInterface public void wifiPerm() {
+        a.runOnUiThread(new Runnable() { public void run() { a.askLocation(); } });
     }
 
     @JavascriptInterface public void vpnSettings() {

@@ -33,6 +33,10 @@ public class Schedule {
     static volatile Set<String> focusDomains = new HashSet<>();
     static volatile Set<String> focusGroups = new HashSet<>();
 
+    /** 🏠 a Wi-Fi set to «ركّز» is connected (set by AdVpn). */
+    public static volatile boolean wifiFocus = false;
+    public static boolean focusAny() { return focusOn() || (wifiFocus && !focusDomains.isEmpty()); }
+
     public static boolean focusOn() { return System.currentTimeMillis() < focusUntil && !focusDomains.isEmpty(); }
 
     public static void startFocus(Context c, int minutes, Set<String> g) {
@@ -61,7 +65,7 @@ public class Schedule {
     /** Lock hours or focus: something is locked right now (the VPN reconnects when this changes). */
     public static boolean active(Context c) {
         if (!loaded) reload(c);
-        return timeActive() || focusOn();
+        return timeActive() || focusAny();
     }
 
     static boolean timeActive() {
@@ -75,7 +79,7 @@ public class Schedule {
     public static boolean blocks(Context c, String name) {
         if (name == null || !active(c)) return false;
         String n = name.toLowerCase(Locale.ROOT);
-        return (timeActive() && match(domains, n)) || (focusOn() && match(focusDomains, n));
+        return (timeActive() && match(domains, n)) || (focusAny() && match(focusDomains, n));
     }
 
     static boolean match(Set<String> d, String n) {

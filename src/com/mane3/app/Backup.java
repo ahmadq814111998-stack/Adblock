@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Export / import every setting (lists, zapped ads, filters, bookmarks, PIN…) as one JSON file. */
 public class Backup {
-    static final String[] FILES = {"m", "zap", "pos", "b", "stats"};
+    static final String[] FILES = {"m", "zap", "pos", "b", "stats", "site"};
 
     public static String export(Context c) throws Exception {
         JSONObject root = new JSONObject();

@@ -35,6 +35,27 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9);
     }
 
+    /** 🏠 Wi-Fi names need location: first «while using», then (Android 10+) «all the time» so it works in the background. */
+    void askLocation() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return;
+        if (checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"}, 21);
+        else if (android.os.Build.VERSION.SDK_INT >= 29 && checkSelfPermission("android.permission.ACCESS_BACKGROUND_LOCATION") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.ACCESS_BACKGROUND_LOCATION"}, 22);
+        else {
+            try {
+                android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+                if (android.os.Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled()) startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 21 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED && android.os.Build.VERSION.SDK_INT >= 29) askLocation();
+        if (code == 21 || code == 22) js("window.renderWifi&&renderWifi()");
+    }
+
     void toggleVpn() {
         if (AdVpn.wanted) {
             startService(new Intent(this, AdVpn.class).setAction(AdVpn.STOP));

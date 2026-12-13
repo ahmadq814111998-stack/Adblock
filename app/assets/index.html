@@ -62,6 +62,8 @@ nav a.on{color:var(--acc)}
   <button class="btn" style="background:#0369A1;font-size:17px;margin-top:14px" onclick="M.browser()">🌐 افتح متصفح مانع</button>
   <div class="card"><div class="row" style="padding:0"><div class="t"><b>🧼 الوضع النظيف</b><span>يمنع المواقع الإباحية والقمار، ويجبر جوجل ويوتيوب على البحث الآمن</span></div><div class="sw" id="cleanSw" onclick="cleanToggle(this)"></div></div></div>
   <div class="card" id="focusCard"></div>
+  <div class="card"><b>🎣 افحص رابط</b><div class="note" style="margin:4px 0 8px">وصلك رابط بمسج أو واتساب (كي نت، غرامة، شحنة…)؟ حطه هني وأقولك إذا نصب. أو من أي برنامج: شارك الرابط ← «🎣 افحص الرابط».</div>
+   <input id="chkIn" placeholder="الصق الرابط هني"><button class="btn" id="chkBtn" style="background:#B45309" onclick="chkGo()">🎣 افحص</button><div id="chkOut"></div></div>
   <div class="card"><div class="row" style="padding:0"><div class="t"><b>🔍 البحث الآمن بكل التلفون</b><span>جوجل ويوتيوب وبنق يطلعون نتايج نظيفة في كل البرامج والمتصفحات، حتى لو السيرفر عادي</span></div><div class="sw" id="safeSw" onclick="safeToggle()"></div></div></div>
   <div class="card" id="statCard"></div>
   <div class="card" id="appCard" style="display:none"></div>
@@ -160,6 +162,10 @@ nav a.on{color:var(--acc)}
   </div>
   <h3>🔄 التحديثات</h3>
   <div class="card" id="updCard"></div>
+  <h3>🔕 إشعارات الدعايات</h3>
+  <div class="card" id="nfCard"></div>
+  <h3>🏠 حسب الواي فاي</h3>
+  <div class="card" id="wifiCard"></div>
   <h3>⏰ أوقات التقفيل</h3>
   <div class="card" id="schCard"></div>
   <h3>🔒 القفل</h3>
@@ -240,7 +246,7 @@ function renderLists(){
   '<div class="sw '+(x.on?'on':'')+'" onclick="listToggle(\''+x.id+'\','+(!x.on)+')"></div></div>'});
  $('lists').innerHTML=h+'</div>';
 }
-var ST={bz:['#A855F7','مقفول (وضع التركيز) 🎯'],bl:['#A855F7','خلص وقته اليوم ⏳'],bf:['#EF4444','مقطوع النت عن هالبرنامج 🚫'],ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
+var ST={bm:['#F59E0B','ممنوع على الداتا (واي فاي بس) 📶'],bz:['#A855F7','مقفول (وضع التركيز) 🎯'],bl:['#A855F7','خلص وقته اليوم ⏳'],bf:['#EF4444','مقطوع النت عن هالبرنامج 🚫'],ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
 function renderLog(){
  var q=$('lq').value.trim().toLowerCase(),l=J(M.log(lf))||[],h='';
  l.forEach(function(e){if(q&&e[1].indexOf(q)<0)return;var s=ST[e[2]]||ST.a;
@@ -321,10 +327,10 @@ function renderSrv(){renderDoh();var l=J(M.servers())||[];
 function loadApps(){if(appsCache)return renderApps();setTimeout(function(){appsCache=J(M.apps())||[];renderApps()},30)}
 function renderApps(){if(!appsCache)return;var q=$('aq').value.trim().toLowerCase();
  var LIM=J(M.limits())||{};appsCache.forEach(function(a){a.lim=LIM[a.pkg]||null});
- var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw+!!b.lim)-(a.ex+a.fw+!!a.lim)});var fwOk=M.appsSupported();
+ var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw+!!b.fwm+!!b.lim)-(a.ex+a.fw+!!a.fwm+!!a.lim)});var fwOk=M.appsSupported();
  $('apps').innerHTML=l.filter(function(a){return !q||a.label.toLowerCase().indexOf(q)>=0||a.pkg.indexOf(q)>=0}).map(function(a){
   return '<div class="row" style="flex-wrap:wrap"><div class="t"><b>'+esc(a.label)+'</b><span dir="ltr">'+esc(a.pkg)+'</span></div><div class="sw '+(a.ex?'on':'')+'" onclick="exApp(\''+a.pkg+'\')"></div>'+
-  (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span> <span class="chip" style="'+(a.lim?(a.lim[1]>=a.lim[0]?'background:#581C87;border-color:#A855F7':'border-color:#A855F7'):'')+'" onclick="limApp(\''+a.pkg+'\')">'+
+  (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span> '+(a.fw?'':'<span class="chip" style="'+(a.fwm?'background:#78350F;border-color:#F59E0B':'')+'" onclick="fwmApp(\''+a.pkg+'\')">'+(a.fwm?'📶 واي فاي بس ✅':'📶 واي فاي بس')+'</span> ')+'<span class="chip" style="'+(a.lim?(a.lim[1]>=a.lim[0]?'background:#581C87;border-color:#A855F7':'border-color:#A855F7'):'')+'" onclick="limApp(\''+a.pkg+'\')">'+
   (a.lim?(a.lim[1]>=a.lim[0]?'⏳ خلص وقته اليوم':'⏳ '+tm(a.lim[0])+' • باقي '+tm(a.lim[0]-a.lim[1])):'⏳ حد يومي')+'</span></div>':'')+
   (a.ex?'<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn g" style="margin:0;padding:10px" onclick="M.launchSafe(\''+a.pkg+'\')">▶ افتحه الحين</button><button class="btn" style="margin:0;padding:10px" onclick="pin(\''+a.pkg+'\')">📌 أيقونة على الشاشة</button></div>':'')+'</div>'}).join('')||'<div class="note">ما في نتائج</div>'}
 function tm(m){m=Math.max(0,m);return m>=60?(Math.floor(m/60)+' س'+(m%60?' و'+(m%60)+' د':'')):m+' د'}
@@ -423,12 +429,60 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns')renderAdm();var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns'){renderAdm();renderNf();renderWifi()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);
 M.checkUpdate(false);
 if(M.firstRun())M.updateAll();
+
+// 🎣 link check
+function chkGo(){var v=$('chkIn').value.trim();if(!v){toast('الصق رابط أول');return}$('chkBtn').textContent='⏳ أفحص…';$('chkOut').innerHTML='';M.checkLink(v)}
+function onCheck(r){$('chkBtn').textContent='🎣 افحص';if(!r||r.level<0){$('chkOut').innerHTML='<div class="note">ما لقيت رابط</div>';return}
+ var col=r.level===2?'#EF4444':r.level===1?'#F59E0B':'#22C55E';window.__chk=r;
+ $('chkOut').innerHTML='<div style="border:1px solid '+col+';border-radius:12px;padding:10px;margin-top:6px;white-space:pre-wrap;line-height:1.8">'+esc(r.text)+'</div>'+
+  (r.level>0?'<button class="btn r" onclick="chkBlock()">🚫 امنعه بكل التلفون</button>':'<button class="btn s" onclick="M.openInBrowser(window.__chk.final)">🌐 افتحه بمتصفح مانع</button>')}
+function chkBlock(){var d=M.addCustom('block',window.__chk.host);toast(d?'🚫 انمنع '+d:'ما قدرت')}
+// 📶 Wi-Fi only
+function fwmApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;var on=!a0.fwm;
+ var go=function(){a0.fwm=on;M.setWifiOnly(p,on);renderApps();toast(on?'📶 '+a0.label+' يشتغل على الواي فاي بس • على الداتا ما له نت':'📶 رجع يشتغل على الداتا')};
+ if(!on)askPin('ترجيع الداتا لبرنامج',go);else go()}
+// 🔕 promo notifications
+function renderNf(){var c=$('nfCard');if(!c)return;var n=J(M.nfState())||{};
+ var h='<div class="row" style="padding:0"><div class="t"><b>🔕 سكّت إشعارات العروض والخصومات</b><span>طلبات، المتاجر، الألعاب… أي إشعار فيه «خصم، عرض، كوبون، لفترة محدودة» يختفي. المحادثات والمكالمات والرموز (OTP) ما نلمسها.</span></div><div class="sw '+(n.on&&n.granted?'on':'')+'" onclick="nfToggle()"></div></div>';
+ if(n.on&&!n.granted)h+='<div class="note" style="color:#FBBF24;margin-top:8px">⚠️ باقي تعطيه إذن الإشعارات: اختار «مانع» وفعّله.</div><button class="btn" style="background:#B45309" onclick="M.nfAccess()">عطه الإذن</button>';
+ if(n.on&&n.granted)h+='<div class="note" style="margin-top:8px">سكّت '+(n.count||0)+' إشعار لين الحين.</div><div style="display:flex;gap:8px"><button class="btn s" style="margin:4px 0" onclick="nfLog()">📋 اللي سكّتها ('+((n.log||[]).length)+')</button><button class="btn s" style="margin:4px 0" onclick="nfWordsSheet()">✏️ الكلمات</button></div>';
+ c.innerHTML=h}
+function nfToggle(){var n=J(M.nfState())||{};if(n.on&&n.granted){M.nfSet(false);toast('انطفى فلتر الإشعارات')}else{M.nfSet(true);if(!n.granted){M.nfAccess();toast('اختار «مانع» وفعّله')}else toast('🔕 شغّال')}renderNf()}
+function nfLog(){var n=J(M.nfState())||{};var l=n.log||[];
+ var h='<div style="max-height:75vh;overflow:auto"><b style="font-size:17px">📋 الإشعارات اللي سكّتها</b><div class="note">إذا شي منها مهم اضغط «لا تسكّت هالبرنامج». وإذا برنامج كل إشعاراته دعايات اضغط «كله دعايات».</div>';
+ if(!l.length)h+='<div class="note" style="margin:10px 0">ما في شي لين الحين.</div>';
+ l.forEach(function(e){h+='<div class="row" style="flex-wrap:wrap"><div class="t"><b>'+esc(e.l)+' <span class="tag">'+esc(e.w)+'</span></b><span>'+esc(e.ti)+(e.tx?' — '+esc(e.tx):'')+'</span><span class="tag">'+new Date(e.t).toLocaleString('en-GB',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})+'</span></div>'+
+  '<div style="width:100%;margin-top:6px"><span class="chip" onclick="M.nfApp(\'skip\',\''+e.p+'\',true);toast(\'✅ ما بسكّت إشعارات '+esc(e.l.replace(/[\x27\x22\\]/g,''))+'\')">✅ لا تسكّت هالبرنامج</span> <span class="chip" onclick="M.nfApp(\'all\',\''+e.p+'\',true);toast(\'📵 كل إشعارات هالبرنامج بتنسكّت\')">📵 كله دعايات</span></div></div>'});
+ var lists=(n.skip||[]).map(function(x){return '<span class="chip" onclick="M.nfApp(\'skip\',\''+x.p+'\',false);nfLog()">✅ '+esc(x.l)+' ✕</span>'}).concat((n.all||[]).map(function(x){return '<span class="chip" onclick="M.nfApp(\'all\',\''+x.p+'\',false);nfLog()">📵 '+esc(x.l)+' ✕</span>'}));
+ if(lists.length)h+='<div class="note" style="margin-top:10px">برامج لها قاعدة (اضغط تشيلها):</div><div style="display:flex;flex-wrap:wrap;gap:6px">'+lists.join('')+'</div>';
+ h+='</div>'+(l.length?'<button class="btn s" onclick="M.nfClear();closeSheet()">🗑️ امسح القائمة</button>':'')+'<button class="btn s" onclick="closeSheet()">سكّر</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function nfWordsSheet(){var n=J(M.nfState())||{};
+ var h='<b style="font-size:17px">✏️ كلمات الدعايات</b><div class="note">أي إشعار فيه وحدة منها يختفي. افصل بينها بفاصلة (,).</div><textarea id="nfw" style="width:100%;height:180px;border-radius:12px;background:#0E1626;color:#E6EDF7;border:1px solid #22304A;padding:10px;font-family:inherit;font-size:14px">'+esc(n.words||'')+'</textarea>'+
+  '<button class="btn g" onclick="M.nfWords($(\'nfw\').value);closeSheet();toast(\'انحفظت\')">احفظ</button><button class="btn s" onclick="M.nfWords(\'\');closeSheet();toast(\'رجعت الكلمات الأصلية\')">↩️ رجّع الأصلية</button><button class="btn s" onclick="closeSheet()">إلغاء</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+// 🏠 Wi-Fi profiles
+var __wn=[];function wid(n){var i=__wn.indexOf(n);if(i<0){__wn.push(n);i=__wn.length-1}return i}
+var WM={off:'⏸ وقّف المانع',focus:'🎯 ركّز (قفّل البرامج)'};
+function renderWifi(){var c=$('wifiCard');if(!c)return;var w=J(M.wifiState())||{};var r=w.rules||{};
+ var h='<div class="note">تختار شنو يصير لما تتصل بواي فاي معيّن. مثلاً بالبيت توقّف المانع، وبالدوام أو المدرسة يقفّل السوشل ميديا.</div>';
+ if(!w.loc||!w.bg)h+='<div class="note" style="color:#FBBF24;margin-top:6px">عشان أعرف اسم الواي فاي، أندرويد يطلب إذن الموقع'+(w.loc?' «طوال الوقت»':'')+'. ما نستخدم موقعك لشي ثاني.</div><button class="btn" style="background:#B45309" onclick="M.wifiPerm()">📍 عطه الإذن</button>';
+ else if(w.onWifi&&!w.cur)h+='<div class="note" style="color:#FBBF24;margin-top:6px">شغّل «الموقع» (Location) من لوحة الإشعارات عشان أشوف اسم الواي فاي.</div>';
+ if(w.cur)h+='<div class="row"><div class="t"><b>📶 '+esc(w.cur)+' (متصل الحين)</b><span>'+(r[w.cur]?WM[r[w.cur]]:'عادي')+'</span></div><button class="btn s" style="width:auto;margin:0;padding:8px 14px" onclick="wifiSheet(__wn['+wid(w.cur)+'])">غيّر</button></div>';
+ Object.keys(r).forEach(function(k){if(k===w.cur)return;h+='<div class="row"><div class="t"><b>📶 '+esc(k)+'</b><span>'+WM[r[k]]+'</span></div><span class="x" onclick="askPin(\'حذف قاعدة واي فاي\',function(){M.wifiSet(__wn['+wid(k)+'],\'\');renderWifi()})">✕</span></div>'});
+ if(!w.cur&&!Object.keys(r).length&&w.loc&&w.bg)h+='<div class="note" style="margin-top:6px">اتصل بالواي فاي اللي تبيه وارجع هني.</div>';
+ c.innerHTML=h}
+function wifiSheet(n){var w=J(M.wifiState())||{};var cur=(w.rules||{})[n]||'';
+ var h='<b style="font-size:17px">📶 '+esc(n)+'</b><div class="note" style="margin:6px 0 10px">شنو يصير لما تتصل فيه؟</div>';
+ [['','🛡️ عادي (المانع شغّال)'],['off','⏸ وقّف المانع هني (مثلاً البيت)'],['focus','🎯 ركّز: قفّل البرامج اللي اخترتها بـ«ركّز»']].forEach(function(o){h+='<button class="btn '+(cur===o[0]?'g':'s')+'" onclick="wifiPick(__wn['+wid(n)+'],\''+o[0]+'\')">'+o[1]+'</button>'});
+ h+='<button class="btn s" onclick="closeSheet()">إلغاء</button>';$('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function wifiPick(n,m){var go=function(){M.wifiSet(n,m);closeSheet();renderWifi();toast(m?'انحفظ • يشتغل خلال ثواني':'رجع عادي')};if(m==='off')askPin('إيقاف المانع على واي فاي',go);else go()}
 </script>
 </body>
 </html>

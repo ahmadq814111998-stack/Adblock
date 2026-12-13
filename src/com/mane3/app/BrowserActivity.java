@@ -1226,7 +1226,9 @@ public class BrowserActivity extends Activity {
                     v.stopLoading(); v.loadUrl(u);
                     return;
                 }
+                if (u.startsWith("http")) v.getSettings().setAllowFileAccess(false);
                 curUrl = u;
+                phishGuard(v, u);
                 vpanel.setVisibility(View.GONE);
                 updateShield();
                 inject();
@@ -1402,7 +1404,7 @@ public class BrowserActivity extends Activity {
             if ("true".equals(v)) return;
             String u = w.getUrl();
             String h = w == web ? pageHost : baseHost(u == null ? "" : Uri.parse(u).getHost());
-            w.evaluateJavascript(pre(h) + INJ, null);
+            w.evaluateJavascript(pre(h) + INJ + (w == web ? siteCode(h) : ""), null);
         }});
     }
 
@@ -1741,6 +1743,9 @@ public class BrowserActivity extends Activity {
 "🚫 اخفي Shorts و Reels (يوتيوب وانستقرام): " + (getSharedPreferences("b", 0).getBoolean("nosh", false) ? "مخفية ✅" : "طافي"),
             "🎬 قفز إعلانات اليوتيوبرز داخل الفيديو: " + (getSharedPreferences("b", 0).getBoolean("sb", true) ? "شغّال ✅" : "طافي"),
             "🧹 امسح السجل لما أسكّر المتصفح: " + (wipeOn() ? "شغّال ✅" : "طافي"),
+            "📥 احفظ الصفحة تقراها بدون نت",
+            "📚 الصفحات المحفوظة",
+            "🧩 كود خاص لهالموقع (CSS / JS)" + (hasSiteCode(pageHost) ? " ✅" : ""),
             "🖨️ احفظ الصفحة PDF",
             "📌 حط الموقع على شاشة التلفون",
             "📖 وضع القراءة",
@@ -1778,6 +1783,9 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("▶️ الحلقة")) { boolean on = !bp.getBoolean("autonext", true); bp.edit().putBoolean("autonext", on).apply(); toast(on ? "▶️ لما تخلص الحلقة تبدا اللي بعدها" : "انطفى التشغيل التلقائي"); }
             else if (it.startsWith("🧹 امسح السجل")) { bp.edit().putBoolean("wipe", !wipeOn()).apply(); toast(wipeOn() ? "🧹 بيمسح السجل والكوكيز كل ما تسكّر المتصفح" : "انطفى المسح التلقائي"); }
             else if (it.startsWith("📌")) pinSite();
+            else if (it.startsWith("📥 احفظ")) savePage();
+            else if (it.startsWith("📚")) savedDialog();
+            else if (it.startsWith("🧩")) siteCodeDialog();
             else if (it.startsWith("📖")) web.evaluateJavascript("window.__cmd?__cmd('reader',1):0", new ValueCallback<String>() { public void onReceiveValue(String v) { if (!"1".equals(v)) toast("ما لقيت مقال في هالصفحة"); } });
             else if (it.startsWith("🔊") || it.startsWith("⏹️")) readAloud();
             else if (it.startsWith("🔎")) engineDialog();
@@ -1821,6 +1829,135 @@ public class BrowserActivity extends Activity {
                 toast("انمسح");
             }
         }}).show();
+    }
+
+    // ---------- 🎣 look-alike sites (fake KNET / bank / gov pages) ----------
+    final Set<String> phishShown = new HashSet<>();
+    void phishGuard(final WebView v, final String u) {
+        try {
+            final String h = Phish.host(u);
+            if (h.isEmpty() || phishShown.contains(h) || getSharedPreferences("b", 0).getStringSet("phishOk", new HashSet<String>()).contains(h)) return;
+            Phish.Result r = Phish.check(u, false);
+            if (r.level != Phish.BAD || r.brand == null) return;
+            phishShown.add(h);
+            v.stopLoading();
+            new AlertDialog.Builder(this).setTitle("⛔ انتبه: موقع نصب على الأغلب").setMessage(Phish.summary(r)).setCancelable(false)
+                .setPositiveButton("↩️ ارجع", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
+                    if (v.canGoBack()) v.goBack(); else v.loadUrl("about:blank");
+                }})
+                .setNeutralButton("🚫 امنعه", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
+                    String dm = Rules.clean(h);
+                    if (dm != null) { Set<String> s2 = Rules.getSet(BrowserActivity.this, "block"); s2.add(dm); Rules.putSet(BrowserActivity.this, "block", s2); }
+                    if (v.canGoBack()) v.goBack(); else v.loadUrl("about:blank");
+                    toast("🚫 انمنع " + h);
+                }})
+                .setNegativeButton("كمّل على مسؤوليتي", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
+                    android.content.SharedPreferences bp = getSharedPreferences("b", 0);
+                    Set<String> ok = new HashSet<>(bp.getStringSet("phishOk", new HashSet<String>())); ok.add(h);
+                    bp.edit().putStringSet("phishOk", ok).apply();
+                    v.loadUrl(u);
+                }}).show();
+        } catch (Exception ignored) {}
+    }
+
+    // ---------- 📥 pages saved for reading offline ----------
+    java.io.File savedDir() { java.io.File d = new java.io.File(getFilesDir(), "saved"); d.mkdirs(); return d; }
+
+    void savePage() {
+        final String u = web.getUrl();
+        if (u == null || !u.startsWith("http")) { toast("افتح موقع أول"); return; }
+        final String t = web.getTitle() == null || web.getTitle().isEmpty() ? u : web.getTitle();
+        final java.io.File f = new java.io.File(savedDir(), System.currentTimeMillis() + ".mht");
+        web.saveWebArchive(f.getAbsolutePath(), false, new ValueCallback<String>() { public void onReceiveValue(String path) {
+            if (path == null || !f.exists() || f.length() < 100) { toast("ما قدرت أحفظها"); return; }
+            try {
+                JSONArray a = jarr("saved"), out = new JSONArray();
+                out.put(new org.json.JSONObject().put("f", f.getName()).put("t", t).put("u", u).put("ts", System.currentTimeMillis()).put("kb", f.length() / 1024));
+                for (int i = 0; i < a.length() && out.length() < 100; i++) out.put(a.get(i));
+                getSharedPreferences("b", 0).edit().putString("saved", out.toString()).apply();
+                toast("📥 انحفظت • تلقاها في «📚 الصفحات المحفوظة»");
+            } catch (Exception e) { toast("ما قدرت أحفظها"); }
+        }});
+    }
+
+    void savedDialog() {
+        final JSONArray a = jarr("saved");
+        if (a.length() == 0) { msg("📚 الصفحات المحفوظة", "ما في شي محفوظ.\n\nافتح أي صفحة ومن ⋮ اختار «📥 احفظ الصفحة تقراها بدون نت». تفتحها بعدين حتى لو ما عندك نت."); return; }
+        String[] items = new String[a.length()];
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            items[i] = o.optString("t") + "\n" + baseHost(Uri.parse(o.optString("u")).getHost()) + " • " + android.text.format.DateFormat.format("d/M", o.optLong("ts")) + " • " + o.optLong("kb") + " KB";
+        }
+        new AlertDialog.Builder(this).setTitle("📚 الصفحات المحفوظة (" + a.length() + ")").setItems(items, new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, final int w) {
+            final org.json.JSONObject o = a.optJSONObject(w);
+            new AlertDialog.Builder(BrowserActivity.this).setTitle(o.optString("t")).setItems(new String[]{"📖 افتحها (بدون نت)", "🌐 افتح النسخة الأونلاين", "🗑️ امسحها"}, new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d2, int k) {
+                java.io.File f = new java.io.File(savedDir(), o.optString("f"));
+                if (k == 0) {
+                    if (!f.exists()) { toast("الملف مو موجود"); return; }
+                    web.getSettings().setAllowFileAccess(true);
+                    web.loadUrl(Uri.fromFile(f).toString());
+                } else if (k == 1) web.loadUrl(o.optString("u"));
+                else {
+                    f.delete();
+                    JSONArray out = new JSONArray();
+                    for (int i = 0; i < a.length(); i++) if (i != w) try { out.put(a.get(i)); } catch (Exception ignored) {}
+                    getSharedPreferences("b", 0).edit().putString("saved", out.toString()).apply();
+                    toast("انمسحت");
+                }
+            }}).show();
+        }}).show();
+    }
+
+    // ---------- 🧩 your own CSS / JS per site ----------
+    boolean hasSiteCode(String h) {
+        if (h == null || h.isEmpty()) return false;
+        android.content.SharedPreferences sp = getSharedPreferences("site", 0);
+        return !sp.getString("css:" + h, "").isEmpty() || !sp.getString("js:" + h, "").isEmpty();
+    }
+
+    String siteCode(String h) {
+        if (h == null || h.isEmpty()) return "";
+        android.content.SharedPreferences sp = getSharedPreferences("site", 0);
+        String css = sp.getString("css:" + h, ""), js = sp.getString("js:" + h, "");
+        StringBuilder b = new StringBuilder();
+        if (!css.isEmpty()) b.append(";(function(){try{var s=document.createElement('style');s.id='__mcss';s.textContent=").append(org.json.JSONObject.quote(css))
+            .append(";(document.head||document.documentElement).appendChild(s)}catch(e){}})();");
+        if (!js.isEmpty()) b.append(";(function(){var r=function(){try{(0,eval)(").append(org.json.JSONObject.quote(js))
+            .append(")}catch(e){console.log('mane3 site js: '+e)}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',r);else r()})();");
+        return b.toString();
+    }
+
+    void siteCodeDialog() {
+        final String h = pageHost;
+        if (h == null || h.isEmpty()) { toast("افتح موقع أول"); return; }
+        final android.content.SharedPreferences sp = getSharedPreferences("site", 0);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pd = (int) (16 * getResources().getDisplayMetrics().density);
+        box.setPadding(pd, pd / 2, pd, 0);
+        TextView n1 = new TextView(this);
+        n1.setText("🎨 CSS (شكل الموقع). مثال يخفي البنر:\n.banner, #ads { display:none !important }");
+        final EditText css = new EditText(this);
+        css.setHint("CSS"); css.setText(sp.getString("css:" + h, "")); css.setMinLines(3); css.setTextDirection(View.TEXT_DIRECTION_LTR);
+        css.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        TextView n2 = new TextView(this);
+        n2.setText("⚙️ JavaScript (يشتغل كل ما تفتح الموقع). حط بس كود تعرفه:");
+        final EditText js = new EditText(this);
+        js.setHint("JavaScript"); js.setText(sp.getString("js:" + h, "")); js.setMinLines(3); js.setTextDirection(View.TEXT_DIRECTION_LTR);
+        js.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        box.addView(n1); box.addView(css); box.addView(n2); box.addView(js);
+        Set<String> z = getSharedPreferences("zap", 0).getStringSet("z:" + h, null);
+        if (z != null && !z.isEmpty()) { TextView n3 = new TextView(this); n3.setText("\n🎯 اللي مسحته بإصبعك هني: " + z.size() + " (ترجّعهم من 🛡️)"); box.addView(n3); }
+        ScrollView sv = new ScrollView(this); sv.addView(box);
+        new AlertDialog.Builder(this).setTitle("🧩 كود خاص لـ " + h).setView(sv)
+            .setPositiveButton("احفظ", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
+                sp.edit().putString("css:" + h, css.getText().toString().trim()).putString("js:" + h, js.getText().toString().trim()).apply();
+                toast("🧩 انحفظ لـ " + h); web.reload();
+            }})
+            .setNeutralButton("امسحه", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
+                sp.edit().remove("css:" + h).remove("js:" + h).apply(); toast("انمسح"); web.reload();
+            }})
+            .setNegativeButton("إلغاء", null).show();
     }
 
     // ---------- inject our script into player iframes (they're on other sites) ----------
