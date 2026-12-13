@@ -190,6 +190,36 @@ public class Bridge {
         a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
     }
 
+    // 🎯 focus
+    @JavascriptInterface public void startFocus(int minutes, String groupsJson) {
+        try {
+            JSONArray a2 = new JSONArray(groupsJson);
+            Set<String> g = new HashSet<>();
+            for (int i = 0; i < a2.length(); i++) g.add(a2.getString(i));
+            if (g.isEmpty() || minutes <= 0) return;
+            Schedule.startFocus(c, minutes, g);
+        } catch (Exception ignored) {}
+    }
+    @JavascriptInterface public void stopFocus() { Schedule.stopFocus(c); }
+
+    // ⏳ daily limits: {pkg:[limitMinutes, usedMinutes]}
+    @JavascriptInterface public String limits() {
+        try {
+            Map<String, Integer> lim = Limits.get(c);
+            Map<String, Integer> u = Limits.used;
+            if (!lim.isEmpty() && !u.keySet().containsAll(lim.keySet())) u = Limits.usage(c, lim.keySet());
+            JSONObject o = new JSONObject();
+            for (Map.Entry<String, Integer> e : lim.entrySet()) o.put(e.getKey(), new JSONArray().put(e.getValue()).put(u.containsKey(e.getKey()) ? u.get(e.getKey()) : 0));
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void setLimit(String pkg, int minutes) {
+        Limits.set(c, pkg, minutes);
+        new Thread(new Runnable() { public void run() {   // takes effect now (and drops its connections if it's already over)
+            if (!Limits.tick(c).isEmpty()) a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+        }}).start();
+    }
+
     /** 🚫 cut this app's internet (all its DNS answers 0.0.0.0). */
     @JavascriptInterface public void setFirewall(String pkg, boolean on) {
         Set<String> s = new HashSet<>(p().getStringSet("fw", new HashSet<String>()));

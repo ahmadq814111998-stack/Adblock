@@ -88,6 +88,25 @@
       noShorts(); setInterval(noShorts, 1000);
     }
   } catch (e) {}
+  // ▶️ YouTube never stops for "Video paused. Continue watching?": keep its activity clock fresh, and answer the dialog if it shows anyway
+  if (TOP && /(^|\.)youtube\.com$/.test(location.hostname)) setInterval(function () {
+    try {
+      window._lact = Date.now();
+      var ds = document.querySelectorAll('yt-confirm-dialog-renderer,ytmusic-you-there-renderer,ytm-you-there-renderer,tp-yt-paper-dialog,ytm-dialog,[role="dialog"]');
+      for (var i = 0; i < ds.length; i++) {
+        var d = ds[i];
+        if (!d.offsetParent && getComputedStyle(d).position !== 'fixed') continue;
+        if (!/continue watching|still watching|still there|متابعة المشاهدة|هل ما زلت|لا تزال تشاهد|مواصلة المشاهدة/i.test(d.innerText || '')) continue;
+        var bs = d.querySelectorAll('button,yt-button-renderer,tp-yt-paper-button,[role="button"]'), btn = null;
+        for (var k = 0; k < bs.length; k++) if (/^\s*(yes|نعم|continue|متابعة|مواصلة)\b/i.test(bs[k].innerText || '')) { btn = bs[k]; break; }
+        btn = btn || d.querySelector('#confirm-button button,#confirm-button,button');
+        if (btn) {
+          btn.click();
+          setTimeout(function () { var v = mainVideo(); if (v && v.paused && !v.ended) try { v.play(); } catch (e) {} }, 400);
+        }
+      }
+    } catch (e) {}
+  }, 3000);
   // 🧹 tracking parameters out of the address (so a copied link is clean too)
   if (TOP) setTimeout(function () {
     try {

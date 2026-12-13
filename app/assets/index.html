@@ -61,6 +61,7 @@ nav a.on{color:var(--acc)}
   <div class="st" id="st"></div>
   <button class="btn" style="background:#0369A1;font-size:17px;margin-top:14px" onclick="M.browser()">🌐 افتح متصفح مانع</button>
   <div class="card"><div class="row" style="padding:0"><div class="t"><b>🧼 الوضع النظيف</b><span>يمنع المواقع الإباحية والقمار، ويجبر جوجل ويوتيوب على البحث الآمن</span></div><div class="sw" id="cleanSw" onclick="cleanToggle(this)"></div></div></div>
+  <div class="card" id="focusCard"></div>
   <div class="card"><div class="row" style="padding:0"><div class="t"><b>🔍 البحث الآمن بكل التلفون</b><span>جوجل ويوتيوب وبنق يطلعون نتايج نظيفة في كل البرامج والمتصفحات، حتى لو السيرفر عادي</span></div><div class="sw" id="safeSw" onclick="safeToggle()"></div></div></div>
   <div class="card" id="statCard"></div>
   <div class="card" id="appCard" style="display:none"></div>
@@ -238,7 +239,7 @@ function renderLists(){
   '<div class="sw '+(x.on?'on':'')+'" onclick="listToggle(\''+x.id+'\','+(!x.on)+')"></div></div>'});
  $('lists').innerHTML=h+'</div>';
 }
-var ST={bf:['#EF4444','مقطوع النت عن هالبرنامج 🚫'],ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
+var ST={bz:['#A855F7','مقفول (وضع التركيز) 🎯'],bl:['#A855F7','خلص وقته اليوم ⏳'],bf:['#EF4444','مقطوع النت عن هالبرنامج 🚫'],ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
 function renderLog(){
  var q=$('lq').value.trim().toLowerCase(),l=J(M.log(lf))||[],h='';
  l.forEach(function(e){if(q&&e[1].indexOf(q)<0)return;var s=ST[e[2]]||ST.a;
@@ -318,11 +319,34 @@ function renderSrv(){renderDoh();var l=J(M.servers())||[];
   return '<div class="row" onclick="srvPick(\''+s.id+'\')"><div class="t"><b>'+tag+' '+esc(s.name)+ms+'</b><span dir="ltr">'+s.ip+'</span></div><div class="sw '+(s.on?'on':'')+'"></div></div>'}).join('')}
 function loadApps(){if(appsCache)return renderApps();setTimeout(function(){appsCache=J(M.apps())||[];renderApps()},30)}
 function renderApps(){if(!appsCache)return;var q=$('aq').value.trim().toLowerCase();
- var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw)-(a.ex+a.fw)});var fwOk=M.appsSupported();
+ var LIM=J(M.limits())||{};appsCache.forEach(function(a){a.lim=LIM[a.pkg]||null});
+ var l=appsCache.slice().sort(function(a,b){return (b.ex+b.fw+!!b.lim)-(a.ex+a.fw+!!a.lim)});var fwOk=M.appsSupported();
  $('apps').innerHTML=l.filter(function(a){return !q||a.label.toLowerCase().indexOf(q)>=0||a.pkg.indexOf(q)>=0}).map(function(a){
   return '<div class="row" style="flex-wrap:wrap"><div class="t"><b>'+esc(a.label)+'</b><span dir="ltr">'+esc(a.pkg)+'</span></div><div class="sw '+(a.ex?'on':'')+'" onclick="exApp(\''+a.pkg+'\')"></div>'+
-  (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span></div>':'')+
+  (fwOk?'<div style="width:100%;margin-top:6px"><span class="chip" style="'+(a.fw?'background:#7F1D1D;border-color:#EF4444':'')+'" onclick="fwApp(\''+a.pkg+'\')">'+(a.fw?'🚫 النت مقطوع • اضغط ترجّعه':'🌐 اقطع النت عنه')+'</span> <span class="chip" style="'+(a.lim?(a.lim[1]>=a.lim[0]?'background:#581C87;border-color:#A855F7':'border-color:#A855F7'):'')+'" onclick="limApp(\''+a.pkg+'\')">'+
+  (a.lim?(a.lim[1]>=a.lim[0]?'⏳ خلص وقته اليوم':'⏳ '+tm(a.lim[0])+' • باقي '+tm(a.lim[0]-a.lim[1])):'⏳ حد يومي')+'</span></div>':'')+
   (a.ex?'<div style="display:flex;gap:8px;width:100%;margin-top:8px"><button class="btn g" style="margin:0;padding:10px" onclick="M.launchSafe(\''+a.pkg+'\')">▶ افتحه الحين</button><button class="btn" style="margin:0;padding:10px" onclick="pin(\''+a.pkg+'\')">📌 أيقونة على الشاشة</button></div>':'')+'</div>'}).join('')||'<div class="note">ما في نتائج</div>'}
+function tm(m){m=Math.max(0,m);return m>=60?(Math.floor(m/60)+' س'+(m%60?' و'+(m%60)+' د':'')):m+' د'}
+function limApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;
+ var h='<b style="font-size:17px">⏳ '+esc(a0.label)+'</b><div class="note" style="margin:6px 0 10px">كم دقيقة يشتغل باليوم؟ إذا خلص الوقت ينقطع عنه النت لين نص الليل.'+(a0.lim?' استخدمته اليوم '+tm(a0.lim[1])+'.':'')+'</div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+ [15,30,45,60,90,120,180].forEach(function(m){h+='<span class="chip'+(a0.lim&&a0.lim[0]===m?' on':'')+'" onclick="limSet(\''+p+'\','+m+')">'+tm(m)+'</span>'});
+ h+='</div>'+(a0.lim?'<button class="btn r" onclick="limSet(\''+p+'\',0)">شيل الحد</button>':'')+'<button class="btn s" onclick="closeSheet()">إلغاء</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function limSet(p,m){var a0=appsCache.filter(function(a){return a.pkg===p})[0];var old=a0&&a0.lim?a0.lim[0]:0;
+ var go=function(){M.setLimit(p,m);closeSheet();setTimeout(renderApps,400);toast(m?'⏳ انحفظ: '+tm(m)+' باليوم':'انشال الحد');
+  var s=J(M.state())||{};if(m&&!s.usageOk){$('usageWarn').style.display='block';window.scrollTo(0,0)}};
+ if(old&&(m===0||m>old))askPin('زيادة وقت برنامج',go);else go()}
+function renderFocus(){var s=J(M.schedule())||{};var c=$('focusCard');if(!c||!s.fgroups)return;
+ if(s.focus>0){var left=Math.max(1,Math.round((s.focus-Date.now())/60000));
+  c.innerHTML='<div class="row" style="padding:0"><div class="t"><b>🎯 مركّز لين '+new Date(s.focus).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'</b><span>باقي '+tm(left)+' • البرامج مقفولة: '+s.fgroups.filter(function(g){return g.on}).map(function(g){return g.label}).join('، ')+'</span></div></div><button class="btn s" onclick="askPin(\'إنهاء التركيز\',function(){M.stopFocus();renderFocus();toast(\'انتهى التركيز\')})">إنهاء الحين</button>'}
+ else c.innerHTML='<div class="row" style="padding:0"><div class="t"><b>🎯 ركّز</b><span>يقفّل برامج التواصل والألعاب لمدة تختارها (دراسة، شغل، نوم) وترجع بروحها</span></div></div><button class="btn" style="background:#6D28D9" onclick="focusSheet()">🎯 ركّز الحين</button>'}
+function focusSheet(){var s=J(M.schedule())||{};
+ var h='<b style="font-size:17px">🎯 ركّز</b><div class="note" style="margin:6px 0 8px">شنو تقفّل؟</div><div id="fg" style="display:flex;flex-wrap:wrap;gap:8px">'+
+  (s.fgroups||[]).map(function(g){return '<span class="chip'+(g.on?' on':'')+'" data-g="'+g.id+'" onclick="this.classList.toggle(\'on\')">'+esc(g.label)+'</span>'}).join('')+'</div><div class="note" style="margin:12px 0 8px">كم المدة؟</div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+ [[25,'25 د'],[60,'ساعة'],[120,'ساعتين'],[180,'3 ساعات'],[480,'8 ساعات (نوم)']].forEach(function(d){h+='<button class="btn" style="flex:1;min-width:30%;margin:0;padding:11px;background:#6D28D9" onclick="focusGo('+d[0]+')">'+d[1]+'</button>'});
+ h+='</div><button class="btn s" onclick="closeSheet()">إلغاء</button>';$('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function focusGo(m){var g=[].slice.call(document.querySelectorAll('#fg .chip.on')).map(function(e){return e.dataset.g});if(!g.length){toast('اختار شي تقفّله');return}
+ M.startFocus(m,JSON.stringify(g));closeSheet();renderFocus();toast('🎯 ركّز! البرامج مقفولة '+tm(m))}
 function fwApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;var on=!a0.fw;
  var go=function(){a0.fw=on;M.setFirewall(p,on);renderApps();toast(on?'🚫 قطعت النت عن '+a0.label+' • سكّره وافتحه من جديد':'🌐 رجع النت لـ '+a0.label)};
  if(!on)askPin('ترجيع النت لبرنامج',go);else go()}
@@ -391,7 +415,7 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);

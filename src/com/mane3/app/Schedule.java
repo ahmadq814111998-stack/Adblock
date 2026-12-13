@@ -28,6 +28,19 @@ public class Schedule {
 
     static SharedPreferences p(Context c) { return c.getSharedPreferences("m", 0); }
 
+    // ---------- 🎯 focus: lock the chosen groups for a while, right now ----------
+    static volatile long focusUntil = 0;
+    static volatile Set<String> focusDomains = new HashSet<>();
+    static volatile Set<String> focusGroups = new HashSet<>();
+
+    public static boolean focusOn() { return System.currentTimeMillis() < focusUntil && !focusDomains.isEmpty(); }
+
+    public static void startFocus(Context c, int minutes, Set<String> g) {
+        p(c).edit().putLong("focus_until", System.currentTimeMillis() + minutes * 60000L).putStringSet("focus_groups", g).apply();
+        reload(c);
+    }
+    public static void stopFocus(Context c) { p(c).edit().putLong("focus_until", 0).apply(); reload(c); }
+
     public static synchronized void reload(Context c) {
         SharedPreferences sp = p(c);
         on = sp.getBoolean("sch_on", false);
@@ -37,11 +50,21 @@ public class Schedule {
         Set<String> d = new HashSet<>();
         for (String[] g : GROUPS) if (groups.contains(g[0])) d.addAll(Arrays.asList(g[2].split(",")));
         domains = d;
+        focusUntil = sp.getLong("focus_until", 0);
+        focusGroups = new HashSet<>(sp.getStringSet("focus_groups", new HashSet<>(Arrays.asList("instagram", "tiktok", "snapchat", "youtube", "x", "facebook", "games"))));
+        Set<String> f = new HashSet<>();
+        for (String[] g : GROUPS) if (focusGroups.contains(g[0])) f.addAll(Arrays.asList(g[2].split(",")));
+        focusDomains = f;
         loaded = true;
     }
 
+    /** Lock hours or focus: something is locked right now (the VPN reconnects when this changes). */
     public static boolean active(Context c) {
         if (!loaded) reload(c);
+        return timeActive() || focusOn();
+    }
+
+    static boolean timeActive() {
         if (!on || domains.isEmpty()) return false;
         Calendar k = Calendar.getInstance();
         int now = k.get(Calendar.HOUR_OF_DAY) * 60 + k.get(Calendar.MINUTE);
@@ -52,7 +75,10 @@ public class Schedule {
     public static boolean blocks(Context c, String name) {
         if (name == null || !active(c)) return false;
         String n = name.toLowerCase(Locale.ROOT);
-        Set<String> d = domains;
+        return (timeActive() && match(domains, n)) || (focusOn() && match(focusDomains, n));
+    }
+
+    static boolean match(Set<String> d, String n) {
         int i = 0;
         while (true) {
             if (d.contains(n.substring(i))) return true;
@@ -66,10 +92,12 @@ public class Schedule {
         if (!loaded) reload(c);
         try {
             JSONObject o = new JSONObject();
-            o.put("on", on).put("from", from).put("to", to).put("active", active(c));
-            JSONArray a = new JSONArray();
+            o.put("on", on).put("from", from).put("to", to).put("active", timeActive());
+            JSONArray a = new JSONArray(), fa = new JSONArray();
             for (String[] g : GROUPS) a.put(new JSONObject().put("id", g[0]).put("label", g[1]).put("on", groups.contains(g[0])));
+            for (String[] g : GROUPS) fa.put(new JSONObject().put("id", g[0]).put("label", g[1]).put("on", focusGroups.contains(g[0])));
             o.put("groups", a);
+            o.put("focus", focusOn() ? focusUntil : 0).put("fgroups", fa);
             return o.toString();
         } catch (Exception e) { return "{}"; }
     }

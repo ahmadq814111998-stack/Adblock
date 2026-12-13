@@ -110,7 +110,7 @@ public class AdVpn extends VpnService implements Runnable {
     public static volatile boolean wanted = false;    // user switched it on
     public static volatile String pausedFor = null;   // package that paused it
     private Thread watcher;
-    private boolean schActive = false;
+    private boolean schActive = false, schFocus = false;
     private String lastFg = null;
     public static final AtomicInteger total = new AtomicInteger();
     public static final AtomicInteger blocked = new AtomicInteger();
@@ -253,10 +253,20 @@ public class AdVpn extends VpnService implements Runnable {
                     if (++k % 5 == 0) set = pauseSet();
                     if (k % 240 == 0) Widget.refresh(AdVpn.this);           // ~1 min
                     if (k % 2400 == 1) chores();                             // ~10 min
+                    if (k % 120 == 2) {                                      // ~30 s: ⏳ daily limits
+                        List<String> fresh = Limits.tick(AdVpn.this);
+                        if (!fresh.isEmpty()) {
+                            for (String fp : fresh) notify2(14, "⏳ خلص وقت " + label(AdVpn.this, fp) + " اليوم", "انقطع عنه النت لين نص الليل. تقدر تغيّر الحد من مانع ← البرامج.");
+                            synchronized (OWNER) { OWNER.clear(); }
+                            if (running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }   // drop its open connections
+                        }
+                    }
                     if (k % 8 == 0) {   // lock-time started/ended: reconnect so apps drop open connections and DNS cache
                         boolean act = Schedule.active(AdVpn.this);
                         if (act != schActive) {
+                            if (!act && schFocus) notify2(13, "🎯 خلص وقت التركيز", "رجعت البرامج تشتغل. أحسنت 👏");
                             schActive = act;
+                            schFocus = Schedule.focusOn();
                             if (running && pausedFor == null) { stopVpn(); Thread.sleep(400); startVpn(); }
                         }
                     }
@@ -410,6 +420,13 @@ public class AdVpn extends VpnService implements Runnable {
             }
             total.incrementAndGet();
             final String pkg = appOf(q);
+            if (!pkg.isEmpty() && Limits.over.contains(pkg)) {
+                // ⏳ today's time for this app is used up
+                log(q.name, "bl", pkg);
+                byte[] resp3 = Dns.wrap(q, Dns.blockedAnswer(q.dns));
+                synchronized (this) { if (out != null && running) out.write(resp3); }
+                return;
+            }
             if (!pkg.isEmpty() && fw.contains(pkg)) {
                 // 🚫 internet cut for this app: every name answers 0.0.0.0
                 log(q.name, "bf", pkg);
@@ -431,7 +448,7 @@ public class AdVpn extends VpnService implements Runnable {
             byte[] answer;
             if (Schedule.blocks(this, q.name)) {
                 answer = Dns.blockedAnswer(q.dns);
-                log(q.name, "bt", pkg);
+                log(q.name, Schedule.focusOn() ? "bz" : "bt", pkg);
             } else if (r == Rules.BLOCK_LIST || r == Rules.BLOCK_CUSTOM) {
                 answer = Dns.blockedAnswer(q.dns);
                 blocked.incrementAndGet();
