@@ -243,11 +243,55 @@ public class BrowserActivity extends Activity {
         return Filters.T_SCRIPT | Filters.T_XHR | Filters.T_OTHER | Filters.T_PING;   // */*: can't tell script from fetch
     }
 
+    static final java.util.HashMap<String, String> SB_CACHE = new java.util.HashMap<>();
+
+    /** [[start,end],…] for this video from sponsor.ajay.app ("[]" when none / offline). */
+    static String sponsorSegments(String id) {
+        synchronized (SB_CACHE) { String c = SB_CACHE.get(id); if (c != null) return c; }
+        String res = "[]";
+        java.net.HttpURLConnection h = null;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(id.getBytes("UTF-8"));
+            String pre = String.format(java.util.Locale.US, "%02x%02x", d[0] & 0xFF, d[1] & 0xFF);
+            String cats = Uri.encode("[\"sponsor\",\"selfpromo\",\"interaction\"]");
+            h = (java.net.HttpURLConnection) new java.net.URL("https://sponsor.ajay.app/api/skipSegments/" + pre + "?categories=" + cats).openConnection();
+            h.setConnectTimeout(6000); h.setReadTimeout(6000);
+            h.setRequestProperty("User-Agent", "Mane3");
+            int code = h.getResponseCode();
+            if (code == 200) {
+                java.io.InputStream in = h.getInputStream();
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0 && bo.size() < 2000000) bo.write(b, 0, n);
+                JSONArray all = new JSONArray(bo.toString("UTF-8"));
+                JSONArray out = new JSONArray();
+                for (int i = 0; i < all.length(); i++) {
+                    org.json.JSONObject v = all.getJSONObject(i);
+                    if (!id.equals(v.optString("videoID"))) continue;
+                    JSONArray segs = v.optJSONArray("segments");
+                    if (segs == null) continue;
+                    for (int k = 0; k < segs.length(); k++) {
+                        org.json.JSONObject sg = segs.getJSONObject(k);
+                        if (!"skip".equals(sg.optString("actionType", "skip"))) continue;
+                        JSONArray se = sg.getJSONArray("segment");
+                        out.put(new JSONArray().put(se.getDouble(0)).put(se.getDouble(1)));
+                    }
+                }
+                res = out.toString();
+            } else if (code != 404) return "[]";   // 404 = no segments (cache that too)
+        } catch (Exception e) { return "[]"; }
+        finally { if (h != null) h.disconnect(); }
+        synchronized (SB_CACHE) { if (SB_CACHE.size() > 300) SB_CACHE.clear(); SB_CACHE.put(id, res); }
+        return res;
+    }
+
     String pre(String host) {
         return "window.__off=" + isOff() + ";window.__stealth=" + isStealth() + ";window.__zr=" + zapJson(host) + ";window.__wf=" + wfJson() + ";window.__bg=" + bgOn()
             + ";window.__gest=" + getSharedPreferences("b", 0).getBoolean("gest", false)
             + ";window.__dtap=" + getSharedPreferences("b", 0).getBoolean("dtap", true)
             + ";window.__autonext=" + getSharedPreferences("b", 0).getBoolean("autonext", true)
+            + ";window.__sb=" + getSharedPreferences("b", 0).getBoolean("sb", true)
             + ";window.__cos=" + org.json.JSONObject.quote(Filters.css(host == null ? "" : host, host != null && host.equals(pageHost) ? pageFlags : 0, !isStealth()))
             + ";window.__dark=" + darkOn() + ";window.__intro=" + introFor(pageHost) + ";window.__cine=" + (zoomMode > 0 || customView != null) + ";";
     }
@@ -1144,6 +1188,16 @@ public class BrowserActivity extends Activity {
                 skippedHere++;
                 runOnUiThread(new Runnable() { public void run() { updateShield(); } });
             }
+            /** ⏭️ SponsorBlock: segments of a YouTube video (k-anonymity: only the first 4 hex chars of its hash are sent). */
+            @JavascriptInterface public void sb(final String id) {
+                if (id == null || !id.matches("[A-Za-z0-9_-]{11}")) return;
+                new Thread(new Runnable() { public void run() {
+                    final String js = sponsorSegments(id);
+                    runOnUiThread(new Runnable() { public void run() {
+                        wv.evaluateJavascript("window.__sbSet&&__sbSet(" + org.json.JSONObject.quote(id) + "," + js + ")", null);
+                    }});
+                }}).start();
+            }
             @JavascriptInterface public void wall() {
                 if (wv != web) return;
                 runOnUiThread(new Runnable() { public void run() { onWall(); } });
@@ -1683,6 +1737,7 @@ public class BrowserActivity extends Activity {
             "👉 التقديم بالسحب يمين ويسار: " + (getSharedPreferences("b", 0).getBoolean("gest", false) ? "شغّال ✅" : "طافي"),
             "⏭️ الحلقة الجاية",
             "▶️ الحلقة الجاية تبدا بروحها: " + (getSharedPreferences("b", 0).getBoolean("autonext", true) ? "شغّال ✅" : "طافي"),
+            "🎬 قفز إعلانات اليوتيوبرز داخل الفيديو: " + (getSharedPreferences("b", 0).getBoolean("sb", true) ? "شغّال ✅" : "طافي"),
             "🧹 امسح السجل لما أسكّر المتصفح: " + (wipeOn() ? "شغّال ✅" : "طافي"),
             "🖨️ احفظ الصفحة PDF",
             "📌 حط الموقع على شاشة التلفون",
@@ -1710,7 +1765,9 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("🌐 ترجم")) { if (cur.startsWith("http")) web.loadUrl("https://translate.google.com/translate?sl=auto&tl=ar&u=" + Uri.encode(cur)); else toast("افتح موقع أول"); }
             else if (it.startsWith("🌙")) { bp.edit().putBoolean("dark", !darkOn()).apply(); toast(darkOn() ? "🌙 الوضع الليلي شغّال" : "انطفى الوضع الليلي"); for (Tab t : tabs) if (t.view != null) t.view.reload(); }
             else if (it.startsWith("⏲️")) sleepDialog();
-            else if (it.startsWith("⏭️")) introDialog();
+            else if (it.startsWith("⏭️ تخطّي")) introDialog();
+            else if (it.startsWith("🎬")) { boolean on = !bp.getBoolean("sb", true); bp.edit().putBoolean("sb", on).apply(); toast(on ? "🎬 بيقفز فقرات الإعلان اللي يقولها اليوتيوبر" : "انطفى قفز إعلانات اليوتيوبرز");
+                for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__sb=" + on, null); }
             else if (it.startsWith("👆👆")) { boolean on = !bp.getBoolean("dtap", true); bp.edit().putBoolean("dtap", on).apply(); toast(on ? "👆👆 الضغطتين شغّالة" : "انطفت الضغطتين");
                 for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__dtap=" + on + ";window.__cmd&&__cmd('dtap'," + on + ")", null); }
             else if (it.startsWith("👉")) { boolean on = !bp.getBoolean("gest", false); bp.edit().putBoolean("gest", on).apply(); toast(on ? "👉 التقديم بالسحب شغّال" : "انطفى التقديم بالسحب"); for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__gest=" + on + ";window.__cmd&&__cmd('gest'," + on + ")", null); }

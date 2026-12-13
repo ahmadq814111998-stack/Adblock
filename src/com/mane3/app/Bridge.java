@@ -102,7 +102,7 @@ public class Bridge {
                 if (f.equals("blocked") && !e[2].startsWith("b")) continue;
                 if (f.equals("allowed") && e[2].startsWith("b")) continue;
                 if (!f.isEmpty() && !f.equals("blocked") && !f.equals("allowed") && !e[1].contains(f)) continue;
-                JSONArray r = new JSONArray(); r.put(Long.parseLong(e[0])); r.put(e[1]); r.put(e[2]);
+                JSONArray r = new JSONArray(); r.put(Long.parseLong(e[0])); r.put(e[1]); r.put(e[2]); r.put(e.length > 3 ? appName(e[3]) : "");
                 arr.put(r);
                 if (++n >= 300) break;
             }
@@ -353,6 +353,52 @@ public class Bridge {
 
     // ---------- stats ----------
     @JavascriptInterface public String stats() { return Stats.json(c); }
+
+    final java.util.HashMap<String, String> labels = new java.util.HashMap<>();
+    String appName(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return "";
+        if (pkg.equals("android")) return "النظام";
+        if (pkg.equals(c.getPackageName())) return "متصفح مانع";
+        synchronized (labels) {
+            String l = labels.get(pkg);
+            if (l == null) { l = AdVpn.label(c, pkg); labels.put(pkg, l); }
+            return l;
+        }
+    }
+
+    /** 📱 today per app: [{pkg,label,asked,blocked,top:[[d,n]]}] */
+    @JavascriptInterface public String appStats() {
+        try {
+            JSONArray in = Stats.appsJson(c), out = new JSONArray();
+            for (int i = 0; i < in.length(); i++) {
+                JSONArray e = in.getJSONArray(i);
+                JSONObject o = new JSONObject();
+                o.put("pkg", e.getString(0)); o.put("label", appName(e.getString(0)));
+                o.put("asked", e.getInt(1)); o.put("blocked", e.getInt(2)); o.put("top", e.getJSONArray(3));
+                out.put(o);
+            }
+            return out.toString();
+        } catch (Exception e) { return "[]"; }
+    }
+    @JavascriptInterface public boolean appsSupported() { return android.os.Build.VERSION.SDK_INT >= 29; }
+
+    // 🔒 encrypted DNS / 🔍 safe search
+    @JavascriptInterface public boolean doh() { return p().getBoolean("doh", true); }
+    @JavascriptInterface public String dohState() {
+        boolean sup = Doh.supports(AdVpn.server(c)[0]);
+        long now = System.currentTimeMillis();
+        String st = !doh() ? "off" : !sup ? "nosup" : (Doh.okAt > 0 && now - Doh.okAt < 120000 && Doh.okAt >= Doh.failAt) ? "ok" : (Doh.failAt > Doh.okAt && now - Doh.failAt < 120000) ? "fail" : "wait";
+        return st;
+    }
+    @JavascriptInterface public void setDoh(boolean on) {
+        p().edit().putBoolean("doh", on).apply();
+        a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+    }
+    @JavascriptInterface public boolean safe() { return p().getBoolean("safe", false); }
+    @JavascriptInterface public void setSafe(boolean on) {
+        p().edit().putBoolean("safe", on).apply();
+        a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
+    }
     @JavascriptInterface public void resetStats() { Stats.reset(c); }
 
     // ---------- backup ----------

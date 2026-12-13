@@ -366,6 +366,7 @@
       v.__mh = 1;
       v.addEventListener('play', function () { if (window.__mrate != 1 && !isAd()) v.playbackRate = window.__mrate; });
       v.addEventListener('ended', function () { onEnded(v); });
+      v.addEventListener('timeupdate', function () { sbCheck(v); });
       v.addEventListener('playing', function () {
         var it = +window.__intro || 0;
         if (it > 0 && !v.__introDone && !isAd() && v.currentTime < 3 && isFinite(v.duration) && v.duration > it + 60) {
@@ -374,6 +375,36 @@
         }
       });
     });
+  }
+
+  // ---------- 🎬 SponsorBlock: skip the sponsor parts YouTubers read inside the video ----------
+  var SB = { id: '', segs: null };
+  function ytId() {
+    if (!/(^|\.)youtube\.com$/.test(location.hostname)) return '';
+    var m = location.search.match(/[?&]v=([A-Za-z0-9_-]{11})/) || location.pathname.match(/^\/(?:embed|live)\/([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  }
+  window.__sbSet = function (id, segs) {
+    if (id !== SB.id || !segs) return;
+    SB.segs = segs.map(function (g) { return { s: +g[0], e: +g[1] }; }).filter(function (g) { return g.e - g.s >= 1; });
+  };
+  function sbCheck(v) {
+    if (window.__sb === false || OFF || !TOP) return;
+    var id = ytId();
+    if (!id) return;
+    if (id !== SB.id) { SB.id = id; SB.segs = null; try { MB.sb(id); } catch (e) {} return; }
+    if (!SB.segs || !SB.segs.length || v.paused || isAd()) return;
+    var t = v.currentTime;
+    for (var i = 0; i < SB.segs.length; i++) {
+      var g = SB.segs[i];
+      if (!g.d && t >= g.s && t < g.e - 0.4) {
+        g.d = 1;   // once per segment: if he seeks back into it on purpose, leave it
+        v.currentTime = Math.min(g.e, (v.duration || g.e) - 0.1);
+        try { bubble('⏭️ قفزت إعلان اليوتيوبر'); clearTimeout(bubT); bubT = setTimeout(function () { if (bub) bub.style.display = 'none'; }, 1300); } catch (e) {}
+        try { MB.skipped(); } catch (e) {}
+        break;
+      }
+    }
   }
 
   function isAd() {

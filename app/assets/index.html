@@ -61,7 +61,9 @@ nav a.on{color:var(--acc)}
   <div class="st" id="st"></div>
   <button class="btn" style="background:#0369A1;font-size:17px;margin-top:14px" onclick="M.browser()">🌐 افتح متصفح مانع</button>
   <div class="card"><div class="row" style="padding:0"><div class="t"><b>🧼 الوضع النظيف</b><span>يمنع المواقع الإباحية والقمار، ويجبر جوجل ويوتيوب على البحث الآمن</span></div><div class="sw" id="cleanSw" onclick="cleanToggle(this)"></div></div></div>
+  <div class="card"><div class="row" style="padding:0"><div class="t"><b>🔍 البحث الآمن بكل التلفون</b><span>جوجل ويوتيوب وبنق يطلعون نتايج نظيفة في كل البرامج والمتصفحات، حتى لو السيرفر عادي</span></div><div class="sw" id="safeSw" onclick="safeToggle()"></div></div></div>
   <div class="card" id="statCard"></div>
+  <div class="card" id="appCard" style="display:none"></div>
   <div class="grid">
     <div class="card"><div class="num" id="nB">0</div><div class="lbl">انمنع الحين</div></div>
     <div class="card"><div class="num" id="nT">0</div><div class="lbl">كل الطلبات</div></div>
@@ -178,6 +180,8 @@ nav a.on{color:var(--acc)}
     <button class="btn" onclick="var r=M.addTile();toast(r==='ok'?'وافق على إضافة الزر 👍':'نزّل لوحة الإشعارات ← ✏️ ← واسحب زر «مانع» لفوق')">➕ أضف الزر للوحة الإشعارات</button>
   </div>
   <h3>🌐 سيرفر DNS</h3>
+  <div class="card"><div class="row" style="padding:0"><div class="t"><b>🔒 DNS مشفّر</b><span>يخفي المواقع اللي تفتحها عن شركة الاتصالات، وما يقدرون يغيّرون الجواب. إذا السيرفر ما يدعمه أو تعطّل، يرجع للعادي بروحه.</span></div><div class="sw" id="dohSw" onclick="dohToggle()"></div></div>
+  <div class="note" id="dohLine" style="margin-top:6px"></div></div>
   <div class="note" style="margin:6px 2px">السيرفر اللي تروح له الطلبات بعد ما تعدّي على قوائمك. AdGuard يمنع زيادة فوق القوائم.</div>
   <button class="btn" id="spdBtn" onclick="this.textContent='⏳ أقيس…';M.speedTest()">⚡ اختبر سرعة السيرفرات</button>
   <div class="card" id="srvs"></div>
@@ -233,11 +237,11 @@ function renderLists(){
   '<div class="sw '+(x.on?'on':'')+'" onclick="listToggle(\''+x.id+'\','+(!x.on)+')"></div></div>'});
  $('lists').innerHTML=h+'</div>';
 }
-var ST={ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
+var ST={ss:['#38BDF8','بحث آمن 🔍 (حوّلناه للنسخة النظيفة)'],ao:['#38BDF8','مسموح مؤقتاً (موقع بالوضع الخفي 🥷)'],bt:['#A855F7','مقفول (وقت التقفيل) ⏰'],b:['#EF4444','ممنوع (القوائم)'],bc:['#EF4444','ممنوع (أنت)'],bs:['#F59E0B','ممنوع (السيرفر)'],a:['#22C55E','مسموح'],ac:['#22C55E','مسموح (أنت)']};
 function renderLog(){
  var q=$('lq').value.trim().toLowerCase(),l=J(M.log(lf))||[],h='';
  l.forEach(function(e){if(q&&e[1].indexOf(q)<0)return;var s=ST[e[2]]||ST.a;
-  h+='<div class="lg" onclick="pick(\''+esc(e[1])+'\',\''+e[2]+'\')"><span class="dot" style="background:'+s[0]+'"></span><span class="d">'+esc(e[1])+'</span><span class="tm">'+new Date(e[0]).toLocaleTimeString('en-GB')+'</span></div>'});
+  h+='<div class="lg" onclick="pick(\''+esc(e[1])+'\',\''+e[2]+'\')"><span class="dot" style="background:'+s[0]+'"></span><span class="d">'+esc(e[1])+(e[3]?'<br><small style="color:#8EA0BC">📱 '+esc(e[3])+'</small>':'')+'</span><span class="tm">'+new Date(e[0]).toLocaleTimeString('en-GB')+'</span></div>'});
  $('log').innerHTML=h||'<div class="note" style="text-align:center;direction:rtl">ما في شي للحين. شغّل المانع واستخدم التلفون.</div>';
 }
 function base(d){var p=d.split('.');return p.length>2?p.slice(-2).join('.'):d}
@@ -279,7 +283,27 @@ window.__speed=function(o){SPEED=o;$('spdBtn').textContent='⚡ اختبر سر�
  h+='<button class="btn s" onclick="closeSheet()">خلّه</button>';
  $('sheetIn').innerHTML=h; $('sheet').classList.add('on');
  [].forEach.call(document.querySelectorAll('#sheetIn .btn[data-id]'),function(b){b.onclick=function(){closeSheet();if(!(cur&&cur.id===b.dataset.id))srvPick(b.dataset.id)}}) };
-function renderSrv(){var l=J(M.servers())||[];
+function dohToggle(){var on=!M.doh();M.setDoh(on);toast(on?'🔒 DNS مشفّر شغّال':'انطفى التشفير');setTimeout(renderDoh,300);setTimeout(renderDoh,2500)}
+function renderDoh(){try{$('dohSw').classList.toggle('on',M.doh());var st=M.dohState();
+ $('dohLine').textContent={ok:'✅ مشفّر الحين',wait:'⏳ يتصل… (يبين بعد ما تفتح أي موقع)',fail:'⚠️ السيرفر ما رد مشفّر، فشغّال عادي مؤقتاً',nosup:'ℹ️ هالسيرفر ما يدعم التشفير، اختار AdGuard أو Cloudflare أو Quad9 أو Control D',off:'طافي، الطلبات تطلع عادي'}[st]||''}catch(e){}}
+function safeToggle(){var st=J(M.state())||{};if(st.clean){toast('🧼 الوضع النظيف شغّال، فالبحث الآمن دايماً شغّال معاه');return}
+ var on=!M.safe();var go=function(){M.setSafe(on);$('safeSw').classList.toggle('on',on);toast(on?'🔍 البحث الآمن شغّال':'انطفى البحث الآمن')};if(on)go();else askPin('إيقاف البحث الآمن',go)}
+function renderSafe(){try{var st=J(M.state())||{};$('safeSw').classList.toggle('on',!!st.clean||M.safe())}catch(e){}}
+function renderApps2(){var c=$('appCard');
+ if(!M.appsSupported()){c.style.display='none';return}
+ var l=(J(M.appStats())||[]).filter(function(a){return a.blocked>0}).slice(0,8);
+ if(!l.length){c.style.display='none';return}
+ window.__apps=l;var mx=l[0].blocked||1;
+ c.style.display='block';
+ c.innerHTML='<b>📱 البرامج اللي فيها أكثر دعايات اليوم</b><div class="note" style="margin-bottom:4px">اضغط على برنامج تشوف شنو حاول يفتح</div>'+l.map(function(a,i){
+  return '<div class="row" style="padding:7px 0;display:block" onclick="appPick('+i+')"><div style="display:flex;justify-content:space-between;gap:8px"><span style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(a.label)+'</span><b style="font-size:13px;color:#F87171">'+fmt(a.blocked)+' ⛔</b></div>'+
+  '<div style="height:4px;background:#1E293B;border-radius:3px;margin-top:5px"><div style="height:4px;width:'+Math.max(3,Math.round(a.blocked*100/mx))+'%;background:#EF4444;border-radius:3px"></div></div></div>'}).join('')}
+function appPick(i){var a=(window.__apps||[])[i];if(!a)return;
+ var h='<b style="font-size:17px">📱 '+esc(a.label)+'</b><div class="note" style="margin:6px 0 10px">اليوم: '+fmt(a.asked)+' طلب، انمنع منها '+fmt(a.blocked)+' ('+Math.round(a.blocked*100/Math.max(1,a.asked))+'%)</div>';
+ h+=(a.top||[]).map(function(t){return '<div class="lg" onclick="pick(\''+esc(t[0])+'\',\'b\')"><span class="dot" style="background:#EF4444"></span><span class="d">'+esc(t[0])+'</span><span class="tm">'+fmt(t[1])+'</span></div>'}).join('');
+ h+='<button class="btn s" onclick="closeSheet()">تمام</button>';
+ $('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
+function renderSrv(){renderDoh();var l=J(M.servers())||[];
  $('srvs').innerHTML=l.map(function(s){var v=SPEED?SPEED[s.id]:null,ms='';
   if(v!=null){var best=Math.min.apply(null,Object.keys(SPEED).map(function(k){return SPEED[k]<0?1e9:SPEED[k]}));
    var col=v<0?'#F87171':v<=60?'#4ADE80':v<=150?'#FBBF24':'#FB923C';
@@ -357,7 +381,7 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home')renderStats();var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);

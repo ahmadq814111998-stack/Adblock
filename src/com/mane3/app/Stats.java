@@ -26,6 +26,15 @@ public class Stats {
             JSONObject d = o.optJSONObject("days"), t = o.optJSONObject("top");
             if (d != null) for (Iterator<String> it = d.keys(); it.hasNext(); ) { String k = it.next(); days.put(k, d.getInt(k)); }
             if (t != null) for (Iterator<String> it = t.keys(); it.hasNext(); ) { String k = it.next(); top.put(k, t.getInt(k)); }
+            appDay = o.optString("appDay", "");
+            JSONObject ap = o.optJSONObject("apps");
+            if (ap != null) for (Iterator<String> it = ap.keys(); it.hasNext(); ) {
+                String k = it.next(); JSONArray a = ap.getJSONArray(k);
+                HashMap<String, Integer> m = new HashMap<>();
+                JSONObject dm = a.optJSONObject(2);
+                if (dm != null) for (Iterator<String> i2 = dm.keys(); i2.hasNext(); ) { String dk = i2.next(); m.put(dk, dm.getInt(dk)); }
+                apps.put(k, new Object[]{a.getInt(0), a.getInt(1), m});
+            }
         } catch (Exception ignored) {}
     }
 
@@ -53,6 +62,51 @@ public class Stats {
         if (System.currentTimeMillis() - lastFlush > 30000) flush(c);
     }
 
+    // ---------- per app, today only: pkg → {asked, blocked, {domain → blocked}} ----------
+    static String appDay = "";
+    static final HashMap<String, Object[]> apps = new HashMap<>();
+
+    @SuppressWarnings("unchecked")
+    public static synchronized void app(Context c, String pkg, boolean blockedHit, String domain) {
+        if (pkg == null || pkg.isEmpty()) return;
+        load(c);
+        String d = today();
+        if (!d.equals(appDay)) { appDay = d; apps.clear(); }
+        Object[] e = apps.get(pkg);
+        if (e == null) { if (apps.size() > 400) return; e = new Object[]{0, 0, new HashMap<String, Integer>()}; apps.put(pkg, e); }
+        e[0] = (Integer) e[0] + 1;
+        if (blockedHit) {
+            e[1] = (Integer) e[1] + 1;
+            HashMap<String, Integer> m = (HashMap<String, Integer>) e[2];
+            String k = domain == null ? "" : domain.toLowerCase(Locale.ROOT);
+            Integer v = m.get(k);
+            if (v != null || m.size() < 40) m.put(k, v == null ? 1 : v + 1);
+        }
+        if (System.currentTimeMillis() - lastFlush > 30000) flush(c);
+    }
+
+    /** [[pkg, asked, blocked, [[domain,n]…5]]…] most blocked first. */
+    @SuppressWarnings("unchecked")
+    public static synchronized JSONArray appsJson(Context c) {
+        load(c);
+        JSONArray out = new JSONArray();
+        if (!today().equals(appDay)) return out;
+        List<Map.Entry<String, Object[]>> l = new ArrayList<>(apps.entrySet());
+        Collections.sort(l, new Comparator<Map.Entry<String, Object[]>>() { public int compare(Map.Entry<String, Object[]> a, Map.Entry<String, Object[]> b) {
+            int x = (Integer) b.getValue()[1] - (Integer) a.getValue()[1];
+            return x != 0 ? x : (Integer) b.getValue()[0] - (Integer) a.getValue()[0]; } });
+        for (int i = 0; i < Math.min(40, l.size()); i++) {
+            Object[] e = l.get(i).getValue();
+            List<Map.Entry<String, Integer>> dl = new ArrayList<>(((HashMap<String, Integer>) e[2]).entrySet());
+            Collections.sort(dl, new Comparator<Map.Entry<String, Integer>>() { public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) { return b.getValue() - a.getValue(); } });
+            JSONArray ds = new JSONArray();
+            for (int k = 0; k < Math.min(8, dl.size()); k++) ds.put(new JSONArray().put(dl.get(k).getKey()).put(dl.get(k).getValue()));
+            out.put(new JSONArray().put(l.get(i).getKey()).put(e[0]).put(e[1]).put(ds));
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
     public static synchronized void flush(Context c) {
         load(c);
         lastFlush = System.currentTimeMillis();
@@ -67,6 +121,12 @@ public class Stats {
             JSONObject o = new JSONObject();
             o.put("days", new JSONObject(new HashMap<String, Object>(days)));
             o.put("top", new JSONObject(new HashMap<String, Object>(top)));
+            JSONObject ap = new JSONObject();
+            for (Map.Entry<String, Object[]> en : apps.entrySet()) {
+                Object[] e = en.getValue();
+                ap.put(en.getKey(), new JSONArray().put(e[0]).put(e[1]).put(new JSONObject(new HashMap<String, Object>((HashMap<String, Integer>) e[2]))));
+            }
+            o.put("appDay", appDay); o.put("apps", ap);
             c.getSharedPreferences("stats", 0).edit().putString("j", o.toString()).apply();
         } catch (Exception ignored) {}
     }
@@ -99,7 +159,7 @@ public class Stats {
     }
 
     public static synchronized void reset(Context c) {
-        days.clear(); top.clear(); loaded = true;
+        days.clear(); top.clear(); apps.clear(); loaded = true;
         c.getSharedPreferences("stats", 0).edit().clear().apply();
     }
 }

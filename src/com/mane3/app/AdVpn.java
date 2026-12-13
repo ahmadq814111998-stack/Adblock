@@ -123,9 +123,10 @@ public class AdVpn extends VpnService implements Runnable {
     private volatile String[] upstream = {"94.140.14.14", "94.140.15.15"};
     private SharedPreferences prefs;
 
-    public static void log(String name, String status) {
+    public static void log(String name, String status) { log(name, status, ""); }
+    public static void log(String name, String status, String pkg) {
         synchronized (LOG) {
-            LOG.addFirst(new String[]{String.valueOf(System.currentTimeMillis()), name, status});
+            LOG.addFirst(new String[]{String.valueOf(System.currentTimeMillis()), name, status, pkg == null ? "" : pkg});
             while (LOG.size() > 500) LOG.removeLast();
         }
     }
@@ -329,6 +330,9 @@ public class AdVpn extends VpnService implements Runnable {
             String[] s = server(this);
             s = resolved(this, s);
             upstream = new String[]{s[2], s[3], s[2].startsWith("1.") ? "8.8.8.8" : "1.1.1.1"};
+            safe = Safe.on(this);
+            Doh old = doh; doh = null; if (old != null) old.shutdown();
+            if (prefs.getBoolean("doh", true) && Doh.supports(s[0])) doh = new Doh(this, Doh.URLS.get(s[0]));
             Builder b = new Builder();
             b.setSession("مانع الدعايات");
             b.addAddress("10.111.0.1", 32);
@@ -371,6 +375,7 @@ public class AdVpn extends VpnService implements Runnable {
         try { if (pool != null) pool.shutdownNow(); } catch (Exception ignored) {}
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null; loop = null; pool = null; out = null;
+        Doh d = doh; doh = null; if (d != null) d.shutdown();
         if (was && prefs != null) {
             prefs.edit().putLong("allBlocked", prefs.getLong("allBlocked", 0) + blocked.get()).apply();
         }
@@ -403,11 +408,12 @@ public class AdVpn extends VpnService implements Runnable {
                 return;
             }
             total.incrementAndGet();
+            final String pkg = appOf(q);
             if (System.currentTimeMillis() < dnsOpenUntil && !Schedule.blocks(this, q.name)) {
                 // 🥷 a stealth site is open in the browser: let its ads load for real (kept off-screen there), no cache either way
                 byte[] open = forwardTo(q.dns, OPEN_UPSTREAM);
                 if (open == null) return;
-                log(q.name, "ao");
+                log(q.name, "ao", pkg);
                 byte[] resp0 = Dns.wrap(q, open);
                 synchronized (this) { if (out != null && running) out.write(resp0); }
                 return;
@@ -416,26 +422,40 @@ public class AdVpn extends VpnService implements Runnable {
             byte[] answer;
             if (Schedule.blocks(this, q.name)) {
                 answer = Dns.blockedAnswer(q.dns);
-                log(q.name, "bt");
+                log(q.name, "bt", pkg);
             } else if (r == Rules.BLOCK_LIST || r == Rules.BLOCK_CUSTOM) {
                 answer = Dns.blockedAnswer(q.dns);
                 blocked.incrementAndGet();
                 Stats.hit(this, q.name);
-                log(q.name, r == Rules.BLOCK_CUSTOM ? "bc" : "b");
+                Stats.app(this, pkg, true, q.name);
+                log(q.name, r == Rules.BLOCK_CUSTOM ? "bc" : "b", pkg);
             } else {
+                String tgt = safe && r != Rules.ALLOW_CUSTOM ? Safe.target(q.name) : null;
                 answer = cached(q);
-                if (answer == null) { answer = forward(q.dns); if (answer != null) store(q, answer); }
+                if (answer == null) {
+                    answer = tgt != null ? safeAnswer(q, tgt) : forward(q.dns);
+                    if (answer != null) store(q, answer);
+                }
                 if (answer == null) return;
+                if (tgt != null) {
+                    Stats.app(this, pkg, false, q.name);
+                    log(q.name, "ss", pkg);
+                    byte[] resp1 = Dns.wrap(q, answer);
+                    synchronized (this) { if (out != null && running) out.write(resp1); }
+                    return;
+                }
                 if (r != Rules.ALLOW_CUSTOM && cnameBlocked(answer)) {
                     answer = Dns.blockedAnswer(q.dns);
                     blocked.incrementAndGet();
                     Stats.hit(this, q.name);
-                    log(q.name, "b");
+                    Stats.app(this, pkg, true, q.name);
+                    log(q.name, "b", pkg);
                 } else if (r != Rules.ALLOW_CUSTOM && Dns.looksBlocked(answer)) {
                     blocked.incrementAndGet();
-                Stats.hit(this, q.name);
-                    log(q.name, "bs");
-                } else log(q.name, r == Rules.ALLOW_CUSTOM ? "ac" : "a");
+                    Stats.hit(this, q.name);
+                    Stats.app(this, pkg, true, q.name);
+                    log(q.name, "bs", pkg);
+                } else { Stats.app(this, pkg, false, q.name); log(q.name, r == Rules.ALLOW_CUSTOM ? "ac" : "a", pkg); }
             }
             byte[] resp = Dns.wrap(q, answer);
             synchronized (this) { if (out != null && running) out.write(resp); }
@@ -480,7 +500,76 @@ public class AdVpn extends VpnService implements Runnable {
     public static volatile long dnsOpenUntil = 0;
     static final String[] OPEN_UPSTREAM = {"1.1.1.1", "8.8.8.8"};
 
-    byte[] forward(byte[] dns) { return forwardTo(dns, upstream); }
+    volatile Doh doh;
+    volatile boolean safe;
+
+    byte[] forward(byte[] dns) {
+        Doh d = doh;
+        if (d != null) { byte[] r = d.query(dns); if (r != null) return r; }
+        return forwardTo(dns, upstream);
+    }
+
+    /** IPv4 address of a name, asked in plain DNS from the chosen server (protected socket, outside the tunnel). */
+    String lookupA(String host) {
+        byte[] r = forwardTo(Dns.makeQuery(host, 1), upstream);
+        if (r == null) return null;
+        List<byte[]> a = Dns.addrs(r, 1);
+        if (a.isEmpty()) return null;
+        byte[] b = a.get(0);
+        return (b[0] & 0xFF) + "." + (b[1] & 0xFF) + "." + (b[2] & 0xFF) + "." + (b[3] & 0xFF);
+    }
+
+    /** 🔍 safe search: answer google.com / youtube.com … with the addresses of their safe versions. */
+    byte[] safeAnswer(Dns.Query q, String tgt) {
+        if (q.qtype != 1 && q.qtype != 28) return Dns.blockedAnswer(q.dns);   // HTTPS/SVCB records could carry the real addresses: answer empty
+        byte[] r = forward(Dns.makeQuery(tgt, q.qtype));
+        if (r == null) return null;
+        return Dns.answerWith(q.dns, Dns.addrs(r, q.qtype), 300);
+    }
+
+    // ---------- which app asked (Android 10+) ----------
+    static final HashMap<Integer, Object[]> OWNER = new HashMap<>();
+    static java.lang.reflect.Method ownerUid;
+    static boolean ownerTried = false;
+
+    String appOf(Dns.Query q) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return "";
+        long now = System.currentTimeMillis();
+        synchronized (OWNER) {
+            Object[] e = OWNER.get(q.sport);
+            if (e != null && now - (Long) e[1] < 15000) return (String) e[0];
+        }
+        String pkg = "";
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (!ownerTried) { ownerTried = true; ownerUid = cm.getClass().getMethod("getConnectionOwnerUid", int.class, java.net.InetSocketAddress.class, java.net.InetSocketAddress.class); }
+            if (ownerUid != null) {
+                int uid = (Integer) ownerUid.invoke(cm, 17, new java.net.InetSocketAddress(InetAddress.getByAddress(q.src), q.sport),
+                    new java.net.InetSocketAddress(InetAddress.getByAddress(q.dst), q.dport));
+                pkg = pkgOf(this, uid);
+            }
+        } catch (Exception ignored) {}
+        synchronized (OWNER) {
+            if (OWNER.size() > 2000) OWNER.clear();
+            OWNER.put(q.sport, new Object[]{pkg, now});
+        }
+        return pkg;
+    }
+
+    static final HashMap<Integer, String> UIDPKG = new HashMap<>();
+    static String pkgOf(Context c, int uid) {
+        if (uid < 0) return "";
+        synchronized (UIDPKG) { String p = UIDPKG.get(uid); if (p != null) return p; }
+        String p;
+        if (uid < 10000) p = "android";
+        else {
+            String[] ps = null;
+            try { ps = c.getPackageManager().getPackagesForUid(uid); } catch (Exception ignored) {}
+            p = ps != null && ps.length > 0 ? ps[0] : "uid:" + uid;
+        }
+        synchronized (UIDPKG) { UIDPKG.put(uid, p); }
+        return p;
+    }
 
     byte[] forwardTo(byte[] dns, String[] ups) {
         for (String up : ups) {

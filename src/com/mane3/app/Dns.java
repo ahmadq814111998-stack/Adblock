@@ -172,5 +172,65 @@ public class Dns {
         return p;
     }
 
+    /** A fresh query (id 0x4d33, RD) for name/qtype. */
+    public static byte[] makeQuery(String name, int qtype) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        b.write(0x4d); b.write(0x33); b.write(1); b.write(0); b.write(0); b.write(1);
+        for (int i = 0; i < 6; i++) b.write(0);
+        for (String l : name.split("\\.")) {
+            if (l.isEmpty()) continue;
+            byte[] x = l.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            b.write(x.length); b.write(x, 0, x.length);
+        }
+        b.write(0); b.write(qtype >> 8); b.write(qtype); b.write(0); b.write(1);
+        return b.toByteArray();
+    }
+
+    /** rdata of every answer record of this type (4 bytes for A, 16 for AAAA). */
+    public static java.util.List<byte[]> addrs(byte[] r, int qtype) {
+        java.util.ArrayList<byte[]> out = new java.util.ArrayList<>();
+        try {
+            if (r.length < 12) return out;
+            int qd = u16(r, 4), an = u16(r, 6), o = 12;
+            int[] e = new int[1];
+            for (int i = 0; i < qd; i++) { if (readName(r, o, e) == null) return out; o = e[0] + 4; }
+            for (int i = 0; i < an && o < r.length; i++) {
+                if (readName(r, o, e) == null) return out;
+                o = e[0];
+                if (o + 10 > r.length) return out;
+                int type = u16(r, o), rdlen = u16(r, o + 8), rd = o + 10;
+                if (rd + rdlen > r.length) return out;
+                if (type == qtype && (rdlen == 4 || rdlen == 16)) { byte[] a = new byte[rdlen]; System.arraycopy(r, rd, a, 0, rdlen); out.add(a); }
+                o = rd + rdlen;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** Answer to the asker's question with these addresses (A or AAAA), TTL in seconds. */
+    public static byte[] answerWith(byte[] dns, java.util.List<byte[]> ips, int ttl) {
+        byte[] head = blockedAnswer(dns);
+        int qend = 12;
+        while (qend < dns.length && (dns[qend] & 0xFF) != 0) qend += 1 + (dns[qend] & 0xFF);
+        qend += 5;
+        if (qend > dns.length) return head;
+        int qtype = u16(dns, qend - 4);
+        int alen = qtype == 1 ? 4 : qtype == 28 ? 16 : -1;
+        java.util.ArrayList<byte[]> use = new java.util.ArrayList<>();
+        for (byte[] a : ips) if (a.length == alen) use.add(a);
+        byte[] r = new byte[qend + use.size() * (12 + Math.max(alen, 0))];
+        System.arraycopy(head, 0, r, 0, qend);
+        r[6] = (byte) (use.size() >> 8); r[7] = (byte) use.size();
+        int o = qend;
+        for (byte[] a : use) {
+            r[o] = (byte) 0xC0; r[o + 1] = 12; r[o + 2] = 0; r[o + 3] = (byte) qtype; r[o + 4] = 0; r[o + 5] = 1;
+            r[o + 6] = (byte) (ttl >> 24); r[o + 7] = (byte) (ttl >> 16); r[o + 8] = (byte) (ttl >> 8); r[o + 9] = (byte) ttl;
+            r[o + 10] = 0; r[o + 11] = (byte) alen;
+            System.arraycopy(a, 0, r, o + 12, alen);
+            o += 12 + alen;
+        }
+        return r;
+    }
+
     static int u16(byte[] b, int o) { return ((b[o] & 0xFF) << 8) | (b[o + 1] & 0xFF); }
 }
