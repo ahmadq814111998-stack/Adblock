@@ -190,6 +190,11 @@ public class Bridge {
         a.runOnUiThread(new Runnable() { public void run() { a.restartVpn(); } });
     }
 
+    // 🛡️ uninstall protection
+    @JavascriptInterface public boolean adminOn() { return Admin.on(c); }
+    @JavascriptInterface public void adminEnable() { a.runOnUiThread(new Runnable() { public void run() { try { a.startActivity(Admin.enableIntent(c)); } catch (Exception ignored) {} } }); }
+    @JavascriptInterface public void adminDisable() { Admin.off(c); }
+
     // 🎯 focus
     @JavascriptInterface public void startFocus(int minutes, String groupsJson) {
         try {

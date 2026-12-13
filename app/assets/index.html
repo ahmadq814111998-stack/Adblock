@@ -169,6 +169,7 @@ nav a.on{color:var(--acc)}
     <button class="btn s" onclick="pinSetup()">🔢 حط / غيّر الرقم السري</button>
     <button class="btn s" id="pinDel" onclick="pinRemove()">🗑️ شيل الرقم السري</button>
     <div id="lockOpts"></div>
+    <div class="row" style="padding:10px 0 0;border-top:1px solid var(--line);margin-top:8px"><div class="t"><b>🛡️ حماية من الحذف</b><span>أندرويد ما يخلي أحد يحذف مانع إلا إذا طفّى هالحماية أول. ولو حاول يطفيها من الإعدادات والرقم السري محطوط، الشاشة تتقفل.</span></div><div class="sw" id="admSw" onclick="admToggle()"></div></div>
   </div>
   <h3>💾 نسخة احتياطية</h3>
   <div class="card">
@@ -347,6 +348,10 @@ function focusSheet(){var s=J(M.schedule())||{};
  h+='</div><button class="btn s" onclick="closeSheet()">إلغاء</button>';$('sheetIn').innerHTML=h;$('sheet').classList.add('on')}
 function focusGo(m){var g=[].slice.call(document.querySelectorAll('#fg .chip.on')).map(function(e){return e.dataset.g});if(!g.length){toast('اختار شي تقفّله');return}
  M.startFocus(m,JSON.stringify(g));closeSheet();renderFocus();toast('🎯 ركّز! البرامج مقفولة '+tm(m))}
+function admToggle(){var on=M.adminOn();
+ if(!on){if(!M.hasPin())toast('حط رقم سري أول عشان تصير الحماية أقوى');M.adminEnable();setTimeout(renderAdm,1500);setTimeout(renderAdm,5000)}
+ else askPin('إيقاف حماية الحذف',function(){M.adminDisable();setTimeout(renderAdm,500);toast('انطفت حماية الحذف')})}
+function renderAdm(){try{$('admSw').classList.toggle('on',M.adminOn())}catch(e){}}
 function fwApp(p){var a0=appsCache.filter(function(a){return a.pkg===p})[0];if(!a0)return;var on=!a0.fw;
  var go=function(){a0.fw=on;M.setFirewall(p,on);renderApps();toast(on?'🚫 قطعت النت عن '+a0.label+' • سكّره وافتحه من جديد':'🌐 رجع النت لـ '+a0.label)};
  if(!on)askPin('ترجيع النت لبرنامج',go);else go()}
@@ -403,7 +408,10 @@ function renderStats(){var st=J(M.stats())||{};if(!st.days)return;var mx=1;st.da
  var bars=st.days.map(function(d){var h=Math.round(d[1]*70/mx);var day=D[new Date(d[0]+'T12:00').getDay()];
   return '<div style="flex:1;text-align:center"><div style="font-size:11px;color:#8EA0BC">'+(d[1]>999?(d[1]/1000).toFixed(1)+'k':d[1])+'</div><div style="height:72px;display:flex;align-items:flex-end;justify-content:center"><div style="width:60%;height:'+Math.max(2,h)+'px;background:#22C55E;border-radius:4px 4px 0 0"></div></div><div style="font-size:11px;color:#8EA0BC">'+day+'</div></div>'}).join('');
  var top=(st.top||[]).slice(0,6).map(function(t){return '<div class="row" style="padding:6px 0"><div class="t log" style="font-size:13px">'+esc(t[0])+'</div><b style="font-size:13px">'+fmt(t[1])+'</b></div>'}).join('');
- $('statCard').innerHTML='<b>📊 انمنع آخر 7 أيام</b><div style="display:flex;gap:4px;margin:10px 0 6px;direction:ltr">'+bars+'</div>'+(top?'<div class="note" style="margin-top:8px">أكثر شي حاول يطلع:</div>'+top:'')}
+ var wk=0;st.days.forEach(function(d){wk+=d[1]});var mb=wk*30/1024,mins=Math.round(wk*0.05/60);
+ var sav=wk>0?'<div style="display:flex;gap:8px;margin:10px 0 2px"><div style="flex:1;background:#0B1324;border-radius:12px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800;color:#4ADE80">'+(mb>=1024?(mb/1024).toFixed(1)+' GB':Math.round(mb)+' MB')+'</div><div class="note" style="margin:0">💾 بيانات وفّرتها</div></div>'+
+  '<div style="flex:1;background:#0B1324;border-radius:12px;padding:10px;text-align:center"><div style="font-size:20px;font-weight:800;color:#38BDF8">'+tm(mins)+'</div><div class="note" style="margin:0">⏱️ وقت تحميل وفّرته</div></div></div><div class="note" style="font-size:11px">تقدير تقريبي لآخر 7 أيام</div>':'';
+ $('statCard').innerHTML='<b>📊 انمنع آخر 7 أيام</b>'+sav+'<div style="display:flex;gap:4px;margin:10px 0 6px;direction:ltr">'+bars+'</div>'+(top?'<div class="note" style="margin-top:8px">أكثر شي حاول يطلع:</div>'+top:'')}
 
 // ---------- updates ----------
 function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
@@ -415,7 +423,7 @@ function renderUpd(){var u=J(M.upd())||{},v=M.version(),h='',b='';
   (u.state==='available'?'<button class="btn" style="background:#0369A1" onclick="M.doUpdate()">حدّث الحين</button>':'<button class="btn s" onclick="M.checkUpdate(true);later()">🔄 تأكد من التحديثات</button>');
  $('updCard').innerHTML=h;$('verLine').textContent='مانع '+v}
 
-var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
+var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEdit=null;renderUpd();if(cur==='home'){renderStats();renderApps2();renderSafe();renderFocus()}if(cur==='dns')renderAdm();var hp=M.hasPin();$('pinState').textContent=hp?'🔒 القفل شغّال':'🔓 ما في رقم سري';$('pinDel').style.display=hp?'block':'none';
  if(cur==='dns')$('lockOpts').innerHTML=hp?((M.bioAvailable()?'<div class="row"><div class="t"><b>👆 افتح بالبصمة</b><span>بدل ما تكتب الرقم كل مرة</span></div><div class="sw'+(M.bioOn()?' on':'')+'" onclick="lockOpt(\'bio\')"></div></div>':'')+
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);

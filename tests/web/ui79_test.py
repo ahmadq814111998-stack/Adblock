@@ -10,7 +10,7 @@ var known={state:()=>JSON.stringify({on:true,running:true,clean:false,blocked:5,
  appsSupported:()=>true, safe:()=>false, doh:()=>true, dohState:()=>'ok', strict:()=>true, hasPin:()=>false,
  log:()=>JSON.stringify([[Date.now(),'ads.tiktok.com','b','TikTok'],[Date.now(),'www.google.com','ss','Chrome'],[Date.now(),'old.com','a']]),
  servers:()=>JSON.stringify([{id:'adguard',name:'AdGuard',ip:'94.140.14.14',on:true,kind:'ads'}]),
- lists:()=>'[]',custom:()=>'{"allow":[],"block":[]}',apps:()=>JSON.stringify([{pkg:'com.game',label:'Game',ex:false,fw:false},{pkg:'com.bank',label:'Bank',ex:true,fw:false}]),setFirewall:(p,on)=>{window.__fw=[p,on]},schedule:()=>JSON.stringify({on:false,from:1380,to:360,active:false,groups:[],focus:window.__foc||0,fgroups:[{id:'tiktok',label:'🎵 تيك توك',on:true},{id:'youtube',label:'▶️ يوتيوب',on:false}]}),startFocus:(m,g)=>{window.__foc=Date.now()+m*60000;window.__fg=[m,g]},limits:()=>JSON.stringify({'com.game':[30,12]}),setLimit:(p,m)=>{window.__lim=[p,m]},upd:()=>'{}',engine:()=>'{}',version:()=>'7.9',firstRun:()=>false};
+ lists:()=>'[]',custom:()=>'{"allow":[],"block":[]}',apps:()=>JSON.stringify([{pkg:'com.game',label:'Game',ex:false,fw:false},{pkg:'com.bank',label:'Bank',ex:true,fw:false}]),setFirewall:(p,on)=>{window.__fw=[p,on]},schedule:()=>JSON.stringify({on:false,from:1380,to:360,active:false,groups:[],focus:window.__foc||0,fgroups:[{id:'tiktok',label:'🎵 تيك توك',on:true},{id:'youtube',label:'▶️ يوتيوب',on:false}]}),startFocus:(m,g)=>{window.__foc=Date.now()+m*60000;window.__fg=[m,g]},limits:()=>JSON.stringify({'com.game':[30,12]}),setLimit:(p,m)=>{window.__lim=[p,m]},adminOn:()=>!!window.__adm,adminEnable:()=>{window.__adm=1},upd:()=>'{}',engine:()=>'{}',version:()=>'7.9',firstRun:()=>false};
 window.M=new Proxy({}, {get:(t,k)=>known[k]||(()=>'')});
 """
 with sync_playwright() as p:
@@ -40,5 +40,7 @@ with sync_playwright() as p:
     pg.screenshot(path='/tmp/t/focus.png')
     pg.evaluate("renderApps()"); ap = pg.inner_text('#apps'); print(ap); assert 'باقي 18 د' in ap
     pg.evaluate("limApp('com.game')"); pg.click("#sheetIn >> text=45 د"); assert pg.evaluate('__lim') == ['com.game', 45]
+    sc = pg.inner_text('#statCard'); print(sc); assert 'MB' in sc and 'وفّرتها' in sc
+    pg.evaluate("admToggle()"); pg.wait_for_timeout(1700); assert pg.evaluate("$('admSw').classList.contains('on')")
     print('errors', pg.evaluate('__errs')); assert not pg.evaluate('__errs')
     print('UI OK'); b.close()

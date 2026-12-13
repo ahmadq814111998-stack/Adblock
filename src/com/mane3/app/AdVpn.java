@@ -190,6 +190,7 @@ public class AdVpn extends VpnService implements Runnable {
                 notify2(11, "🔄 في تحديث جديد لمانع " + Updater.latestName, Updater.notes.isEmpty() ? "اضغط وحدّث" : Updater.notes);
             }
         }
+        if (android.os.Build.VERSION.SDK_INT >= 29) newApps();
         long last = sp.getLong("weekly", 0);
         if (last == 0) sp.edit().putLong("weekly", now).apply();
         else if (now - last > 7 * 86400000L) {
@@ -197,6 +198,53 @@ public class AdVpn extends VpnService implements Runnable {
             long w = Stats.week(this);
             if (w > 0) notify2(12, "📊 تقرير الأسبوع", "مانع منع " + String.format(Locale.US, "%,d", w) + " دعاية ومتتبّع هالأسبوع 💪");
         }
+    }
+
+    /** 📱 A newly installed app (1–4 days old) that asks for lots of ads: offer to cut its internet, once per app. */
+    void newApps() {
+        try {
+            SharedPreferences sp = getSharedPreferences("m", 0);
+            Set<String> told = new HashSet<>(sp.getStringSet("newTold", new HashSet<String>()));
+            Set<String> fws = sp.getStringSet("fw", new HashSet<String>());
+            org.json.JSONArray a = Stats.appsJson(this);
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONArray e = a.getJSONArray(i);
+                String pkg = e.getString(0);
+                int bl = e.getInt(2);
+                if (bl < 150) break;                 // sorted by blocked
+                if (told.contains(pkg) || fws.contains(pkg) || pkg.equals(getPackageName()) || pkg.equals("android") || pkg.startsWith("uid:")) continue;
+                long inst;
+                try { inst = getPackageManager().getPackageInfo(pkg, 0).firstInstallTime; } catch (Exception x) { continue; }
+                long age = now - inst;
+                if (age < 20 * 3600_000L || age > 4 * 86400_000L) continue;
+                told.add(pkg);
+                sp.edit().putStringSet("newTold", told).apply();
+                int nid = 200 + (pkg.hashCode() & 0xFFF);
+                notify3(nid, "📱 " + label(this, pkg) + " (برنامج جديد) فيه دعايات واجد",
+                    "طلب " + String.format(Locale.US, "%,d", bl) + " دعاية ومتتبّع اليوم. تبي تقطع عنه النت؟", pkg);
+                return;                              // one at a time
+            }
+        } catch (Exception ignored) {}
+    }
+
+    void notify3(int id, String title, String text, String pkg) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            android.app.Notification.Builder nb;
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("info", "تنبيهات مانع", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+                nb = new android.app.Notification.Builder(this, "info");
+            } else nb = new android.app.Notification.Builder(this);
+            int ic = getResources().getIdentifier("ic_tile", "drawable", getPackageName());
+            Intent fwI = new Intent(this, FwReceiver.class).putExtra("pkg", pkg).putExtra("nid", id);
+            android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, id, fwI, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.setSmallIcon(ic != 0 ? ic : android.R.drawable.ic_lock_lock).setContentTitle(title).setContentText(text).setAutoCancel(true)
+              .setStyle(new android.app.Notification.BigTextStyle().bigText(text))
+              .setContentIntent(android.app.PendingIntent.getActivity(this, id, new Intent(this, MainActivity.class), android.app.PendingIntent.FLAG_IMMUTABLE))
+              .addAction(new android.app.Notification.Action.Builder(null, "🚫 اقطع النت عنه", pi).build());
+            nm.notify(id, nb.build());
+        } catch (Exception ignored) {}
     }
 
     void notify2(int id, String title, String text) {
