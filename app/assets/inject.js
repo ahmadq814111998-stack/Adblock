@@ -170,7 +170,13 @@
   function mainVideo() {
     var vs = [].slice.call(document.querySelectorAll('video'));
     if (!vs.length) return null;
+    var area = function (v) { return v.clientWidth * v.clientHeight; };
     var playing = vs.filter(function (v) { return !v.paused && v.readyState > 1; });
+    if (playing.length > 1) {   // a big player beats small muted preview loops / thumbnails
+      var real = playing.filter(function (v) { return !v.muted || !v.loop; });
+      if (real.length) playing = real;
+      playing.sort(function (a, b) { return area(b) - area(a); });
+    }
     if (playing.length) return playing[0];
     return vs.sort(function (a, b) { return b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight; })[0];
   }

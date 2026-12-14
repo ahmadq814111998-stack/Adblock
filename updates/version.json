@@ -1,1 +1,6 @@
-{"versionCode": 51, "versionName": "8.5", "notes": "✅ فحص البرنامج: كل ميزة شغّالة ولا لا وزر يصلّحها • 🐞 إذا طفى البرنامج ترسل التقرير بضغطة", "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"}
+{
+  "versionCode": 52,
+  "versionName": "8.6",
+  "notes": "📥 زر التحميل في المتصفح صار ينزّل الفيديو اللي شغّال نفسه بضغطة، باسم الحلقة ومدته وجودته — بدون الدعايات والإعلانات والمقاطع الصغيرة. الباقي تحت «ملفات ثانية».",
+  "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
+}

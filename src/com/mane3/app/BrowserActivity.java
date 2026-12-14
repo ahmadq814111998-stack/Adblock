@@ -1605,42 +1605,133 @@ public class BrowserActivity extends Activity {
         return l;
     }
 
+    /** Ads, trailers, previews, thumbnails: never "the video itself". */
+    static boolean adLike(String u) {
+        String l = u.toLowerCase(Locale.ROOT);
+        if (l.matches(".*(doubleclick|imasdk|googlesyndication|adservice|adsystem|adnxs|vast|vpaid|spotx|springserve|teads|innovid|jwpltx).*")) return true;
+        if (l.matches(".*[/._?=&-](ads?|adv|advert|adverts|preroll|midroll|postroll|promo|trailer|teaser|preview|previews|sprite|thumbs?|thumbnails?|intro-ad)[/._?=&-].*")) return true;
+        String h = Uri.parse(u).getHost();
+        if (h != null) { int c = Rules.check(h); if (c == Rules.BLOCK_LIST || c == Rules.BLOCK_CUSTOM) return true; }
+        return false;
+    }
+
+    /** Media list without ads (newest first). */
+    List<String[]> cleanMedia() {
+        List<String[]> out = new ArrayList<>();
+        for (String[] m : mediaList()) if (!adLike(m[0])) out.add(m);
+        return out;
+    }
+
+    /** The video he is watching: the player's own file, else the stream it plays (first non-ad m3u8 = master), else the only video file. */
+    String mainMedia(String src) {
+        if (src != null && src.startsWith("http") && !adLike(src) && !isProtected(src)) return src;
+        List<String> m3 = new ArrayList<>(), files = new ArrayList<>();
+        synchronized (media) {
+            for (String u : media.keySet()) {
+                if (adLike(u)) continue;
+                String l = u.toLowerCase(Locale.ROOT);
+                if (l.contains(".m3u8")) m3.add(u);
+                else if (!l.matches(".*\\.(mp3|m4a|aac)(\\?.*)?$")) files.add(u);
+            }
+        }
+        if (!m3.isEmpty()) {
+            for (String u : m3) if (u.toLowerCase(Locale.ROOT).matches(".*(master|playlist|manifest).*")) return u;
+            return m3.get(0);
+        }
+        if (files.size() == 1) return files.get(0);
+        return null;
+    }
+
     void downloadDialog() {
-        final List<String[]> l = mediaList();
         String page = web.getUrl() == null ? "" : web.getUrl();
         if (isProtected(page)) {
             msg("📥 التحميل", "هالموقع ما يسمح بتحميل الفيديو (يوتيوب ونتفلكس وشاهد وأمثالها محمية).\n\nتقدر تسرّعه وتكبّره وتعرضه على التلفزيون عادي.");
             return;
         }
+        web.evaluateJavascript("window.__vinfo?__vinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
+            String src = ""; double d = 0; int hh = 0;
+            try {
+                String js = new JSONArray("[" + v + "]").getString(0);
+                if (!js.isEmpty()) { org.json.JSONObject o = new org.json.JSONObject(js); src = o.optString("s", ""); d = o.optDouble("d", 0); hh = o.optInt("h", 0); }
+            } catch (Exception e) { }
+            if (src.isEmpty() && lastSrc != null) src = lastSrc;
+            String main = mainMedia(src);
+            if (main == null) { mediaListDialog(false); return; }
+            mainDialog(main, d, hh);
+        }});
+    }
+
+    String vidName(String u) {
+        String t = web.getTitle();
+        if (t != null) t = t.replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
+        if (t == null || t.length() < 2 || t.startsWith("http")) return URLUtil.guessFileName(u, null, null);
+        if (t.length() > 70) t = t.substring(0, 70).trim();
+        String l = u.toLowerCase(Locale.ROOT);
+        String ext = l.matches(".*\\.webm(\\?.*)?$") ? ".webm" : l.matches(".*\\.mkv(\\?.*)?$") ? ".mkv" : l.matches(".*\\.mov(\\?.*)?$") ? ".mov" : ".mp4";
+        return t + ext;
+    }
+
+    /** One clear choice: the video that's playing. Everything else hides behind «ملفات ثانية». */
+    void mainDialog(final String u, double d, int hh) {
+        final boolean stream = u.toLowerCase(Locale.ROOT).contains(".m3u8");
+        final int others = Math.max(0, cleanMedia().size() - 1);
+        String info = vidName(u);
+        String meta = (d > 1 && isFinite(d) ? "⏱ " + tfmt(d) : "") + (hh > 0 ? (d > 1 ? "  •  " : "") + hh + "p" : "");
+        if (!meta.isEmpty()) info += "\n" + meta;
+        info += "\n\nينحفظ في التنزيلات ← Mane3" + (stream ? "\n(بث: أجمعه لك فيديو واحد بأعلى جودة، التقدّم بالإشعارات)" : "");
+        AlertDialog.Builder b = new AlertDialog.Builder(BrowserActivity.this).setTitle("🎬 الفيديو اللي شغّال")
+            .setMessage(info)
+            .setPositiveButton("📥 حمّله", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+                if (stream) hls(u); else download(u, null, null, vidName(u));
+            }})
+            .setNegativeButton("إلغاء", null);
+        b.setNeutralButton(others > 0 ? "ملفات ثانية (" + others + ")" : "خيارات", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+            if (others > 0) mediaListDialog(false); else fileActions(u);
+        }});
+        b.show();
+    }
+
+    static boolean isFinite(double d) { return !Double.isNaN(d) && !Double.isInfinite(d); }
+
+    void mediaListDialog(final boolean all) {
+        final List<String[]> l = all ? mediaList() : cleanMedia();
+        final int hidden = mediaList().size() - cleanMedia().size();
         if (l.isEmpty()) {
+            if (!all && hidden > 0) { mediaListDialog(true); return; }
             msg("📥 التحميل", "ما لقيت فيديو في هالصفحة للحين.\n\nشغّل الفيديو أول، وبعدين اضغط 📥 مرة ثانية.\n\nوتقدر بعد تضغط ضغطة طويلة على أي رابط أو صورة وتختار «حمّل».");
             return;
         }
-        String[] items = new String[l.size() + 1];
+        final boolean more = !all && hidden > 0;
+        String[] items = new String[l.size() + (more ? 2 : 1)];
         for (int k = 0; k < l.size(); k++) {
             String u = l.get(k)[0];
             String name = URLUtil.guessFileName(u, null, null);
-            String kind = u.toLowerCase(Locale.ROOT).contains(".m3u8") ? "📡 بث" : u.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a)(\\?.*)?$") ? "🎵" : "🎬";
+            String kind = u.toLowerCase(Locale.ROOT).contains(".m3u8") ? "📡 بث" : u.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a)(\\?.*)?$") ? "🎵" : adLike(u) ? "📢" : "🎬";
             items[k] = kind + "  " + name;
         }
-        items[l.size()] = "📂 افتح التحميلات";
+        if (more) items[l.size()] = "👀 أظهر الدعايات بعد (" + hidden + ")";
+        items[items.length - 1] = "📂 افتح التحميلات";
         new AlertDialog.Builder(BrowserActivity.this).setTitle("📥 الفيديوهات في الصفحة (" + l.size() + ")").setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-            if (w == l.size()) { openDownloads(); return; }
-            final String u = l.get(w)[0];
-            if (u.toLowerCase(Locale.ROOT).contains(".m3u8")) {
-                new AlertDialog.Builder(BrowserActivity.this).setTitle("📡 فيديو بث (m3u8)")
-                    .setMessage("أحمّله لك كفيديو واحد في التنزيلات ← Mane3؟\nيطلع لك التقدّم في الإشعارات، وخل البرنامج مفتوح أو المانع شغّال لين يخلص.")
-                    .setPositiveButton("📥 حمّله", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){hls(u);}})
-                    .setNegativeButton("افتح ببرنامج ثاني", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){openExternal(u);}})
-                    .setNeutralButton("انسخ الرابط", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){copy(u);}})
-                    .show();
-                return;
-            }
-            new AlertDialog.Builder(BrowserActivity.this).setTitle(URLUtil.guessFileName(u, null, null))
-                .setItems(new String[]{"📥 حمّل", "▶️ افتح ببرنامج ثاني", "🔗 انسخ الرابط"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
-                    if (y == 0) download(u, null, null); else if (y == 1) openExternal(u); else copy(u);
-                }}).show();
+            if (w == l.size() + (more ? 1 : 0)) { openDownloads(); return; }
+            if (more && w == l.size()) { mediaListDialog(true); return; }
+            fileActions(l.get(w)[0]);
         }}).show();
+    }
+
+    void fileActions(final String u) {
+        if (u.toLowerCase(Locale.ROOT).contains(".m3u8")) {
+            new AlertDialog.Builder(BrowserActivity.this).setTitle("📡 فيديو بث (m3u8)")
+                .setMessage("أحمّله لك كفيديو واحد في التنزيلات ← Mane3؟\nيطلع لك التقدّم في الإشعارات، وخل البرنامج مفتوح أو المانع شغّال لين يخلص.")
+                .setPositiveButton("📥 حمّله", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){hls(u);}})
+                .setNegativeButton("افتح ببرنامج ثاني", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){openExternal(u);}})
+                .setNeutralButton("انسخ الرابط", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){copy(u);}})
+                .show();
+            return;
+        }
+        new AlertDialog.Builder(BrowserActivity.this).setTitle(URLUtil.guessFileName(u, null, null))
+            .setItems(new String[]{"📥 حمّل", "▶️ افتح ببرنامج ثاني", "🔗 انسخ الرابط"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+                if (y == 0) download(u, null, null, vidName(u)); else if (y == 1) openExternal(u); else copy(u);
+            }}).show();
     }
 
     static final String[] PROTECTED = {"youtube.com", "youtu.be", "googlevideo.com", "netflix.com", "shahid.mbc.net", "primevideo.com",
@@ -1656,10 +1747,12 @@ public class BrowserActivity extends Activity {
         return false;
     }
 
-    void download(String u, String cd, String mime) {
+    void download(String u, String cd, String mime) { download(u, cd, mime, null); }
+
+    void download(String u, String cd, String mime, String nice) {
         try {
             if (isProtected(u) || u.contains("googlevideo.com")) { toast("هالموقع ما يسمح بالتحميل"); return; }
-            String name = URLUtil.guessFileName(u, cd, mime);
+            String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
             String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) r.addRequestHeader("Cookie", ck);
