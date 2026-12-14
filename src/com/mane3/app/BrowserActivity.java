@@ -1625,20 +1625,25 @@ public class BrowserActivity extends Activity {
     /** The video he is watching: the player's own file, else the stream it plays (first non-ad m3u8 = master), else the only video file. */
     String mainMedia(String src) {
         if (src != null && src.startsWith("http") && !adLike(src) && !isProtected(src)) return src;
+        List<String> all;
+        synchronized (media) { all = new ArrayList<>(media.keySet()); }
+        return pickMain(all, false);
+    }
+
+    /** First non-ad m3u8 (master preferred), else the only video file (or the first one when {@code anyFile}). */
+    static String pickMain(Collection<String> set, boolean anyFile) {
         List<String> m3 = new ArrayList<>(), files = new ArrayList<>();
-        synchronized (media) {
-            for (String u : media.keySet()) {
-                if (adLike(u)) continue;
-                String l = u.toLowerCase(Locale.ROOT);
-                if (l.contains(".m3u8")) m3.add(u);
-                else if (!l.matches(".*\\.(mp3|m4a|aac)(\\?.*)?$")) files.add(u);
-            }
+        for (String u : set) {
+            if (adLike(u) || isProtected(u)) continue;
+            String l = u.toLowerCase(Locale.ROOT);
+            if (l.contains(".m3u8")) m3.add(u);
+            else if (!l.matches(".*\\.(mp3|m4a|aac)(\\?.*)?$")) files.add(u);
         }
         if (!m3.isEmpty()) {
             for (String u : m3) if (u.toLowerCase(Locale.ROOT).matches(".*(master|playlist|manifest).*")) return u;
             return m3.get(0);
         }
-        if (files.size() == 1) return files.get(0);
+        if (files.size() == 1 || (anyFile && !files.isEmpty())) return files.get(0);
         return null;
     }
 
@@ -1648,6 +1653,17 @@ public class BrowserActivity extends Activity {
             msg("📥 التحميل", "هالموقع ما يسمح بتحميل الفيديو (يوتيوب ونتفلكس وشاهد وأمثالها محمية).\n\nتقدر تسرّعه وتكبّره وتعرضه على التلفزيون عادي.");
             return;
         }
+        web.evaluateJavascript("window.__eplist?__eplist():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
+            final List<String[]> eps = parseEps(v);
+            if (eps.size() < 2) { downloadOne(); return; }
+            new AlertDialog.Builder(BrowserActivity.this).setTitle("📥 التحميل")
+                .setItems(new String[]{"🎬 الفيديو اللي شغّال", "📚 كل الحلقات دفعة وحدة (" + eps.size() + ")"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    if (w == 0) downloadOne(); else episodesDialog(eps);
+                }}).show();
+        }});
+    }
+
+    void downloadOne() {
         web.evaluateJavascript("window.__vinfo?__vinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
             String src = ""; double d = 0; int hh = 0;
             try {
@@ -1749,7 +1765,9 @@ public class BrowserActivity extends Activity {
 
     void download(String u, String cd, String mime) { download(u, cd, mime, null); }
 
-    void download(String u, String cd, String mime, String nice) {
+    void download(String u, String cd, String mime, String nice) { download(u, cd, mime, nice, web.getUrl()); }
+
+    void download(String u, String cd, String mime, String nice, String referer) {
         try {
             if (isProtected(u) || u.contains("googlevideo.com")) { toast("هالموقع ما يسمح بالتحميل"); return; }
             String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
@@ -1757,7 +1775,7 @@ public class BrowserActivity extends Activity {
             String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) r.addRequestHeader("Cookie", ck);
             r.addRequestHeader("User-Agent", web.getSettings().getUserAgentString());
-            if (web.getUrl() != null && web.getUrl().startsWith("http")) r.addRequestHeader("Referer", web.getUrl());
+            if (referer != null && referer.startsWith("http")) r.addRequestHeader("Referer", referer);
             r.setTitle(name);
             r.setDescription("متصفح مانع");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -1780,6 +1798,284 @@ public class BrowserActivity extends Activity {
             i.setDataAndType(Uri.parse(u), u.toLowerCase(Locale.ROOT).contains(".m3u8") ? "application/x-mpegURL" : "video/*");
             startActivity(Intent.createChooser(i, "افتح الفيديو في…"));
         } catch (Exception e) { toast("ما في برنامج فيديو"); }
+    }
+
+    // ---------- 📚 all episodes at once ----------
+    // A hidden WebView opens each episode page, starts its player muted (servers / play buttons / "watch" page if needed),
+    // catches the video address like the 📥 button does, hands it to the downloader, then moves to the next one.
+    WebView grab;
+    final Set<String> grabMedia = Collections.synchronizedSet(new LinkedHashSet<String>());
+    volatile String grabSrc, grabSite = "";
+    List<String[]> epQueue;
+    final List<String> epFailed = new ArrayList<>();
+    int epIdx, epOk, epStep;
+    long epStart, epFound;
+    boolean epWatched;
+    TextView epChip;
+
+    List<String[]> parseEps(String v) {
+        List<String[]> l = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(new JSONArray("[" + v + "]").getString(0));
+            for (int k = 0; k < a.length(); k++) {
+                org.json.JSONObject o = a.getJSONObject(k);
+                l.add(new String[]{o.getString("u"), o.optString("t", "الحلقة " + o.optInt("n")), String.valueOf(o.optInt("n"))});
+            }
+        } catch (Exception ignored) {}
+        return l;
+    }
+
+    void allEpisodes() {
+        if (epQueue != null) { epStatusDialog(); return; }
+        if (isProtected(web.getUrl())) { toast("هالموقع ما يسمح بالتحميل"); return; }
+        web.evaluateJavascript("window.__eplist?__eplist():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
+            List<String[]> eps = parseEps(v);
+            if (eps.size() < 2) { msg("📚 كل الحلقات", "ما لقيت قائمة حلقات في هالصفحة.\n\nافتح صفحة المسلسل أو أي حلقة فيها أرقام الحلقات، وبعدين جرّب مرة ثانية."); return; }
+            episodesDialog(eps);
+        }});
+    }
+
+    void episodesDialog(final List<String[]> eps) {
+        if (epQueue != null) { epStatusDialog(); return; }
+        if (isProtected(web.getUrl())) { toast("هالموقع ما يسمح بالتحميل"); return; }
+        final String[] items = new String[eps.size()];
+        final boolean[] on = new boolean[eps.size()];
+        for (int k = 0; k < eps.size(); k++) { items[k] = eps.get(k)[1]; on[k] = true; }
+        final AlertDialog d = new AlertDialog.Builder(this).setTitle("📚 الحلقات (" + eps.size() + ") — شيل الصح عن اللي ما تبيها")
+            .setMultiChoiceItems(items, on, new android.content.DialogInterface.OnMultiChoiceClickListener() { public void onClick(android.content.DialogInterface x, int w, boolean c) { on[w] = c; } })
+            .setPositiveButton("📥 نزّلهم", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) {
+                List<String[]> pick = new ArrayList<>();
+                for (int k = 0; k < eps.size(); k++) if (on[k]) pick.add(eps.get(k));
+                if (pick.isEmpty()) { toast("ما اخترت شي"); return; }
+                epBegin(pick);
+            }})
+            .setNeutralButton("بدون شي", null)
+            .setNegativeButton("إلغاء", null).create();
+        d.show();
+        // «بدون شي» ⇄ «الكل» without closing the list
+        final Button nb = d.getButton(AlertDialog.BUTTON_NEUTRAL);
+        nb.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            boolean any = false;
+            for (boolean b : on) any |= b;
+            ListView lv = d.getListView();
+            for (int k = 0; k < on.length; k++) { on[k] = !any; lv.setItemChecked(k, !any); }
+            nb.setText(any ? "الكل" : "بدون شي");
+        }});
+    }
+
+    void epBegin(List<String[]> l) {
+        epQueue = l; epIdx = -1; epOk = 0; epFailed.clear();
+        grabSite = site(Uri.parse(l.get(0)[0]).getHost());
+        if (grab == null) {
+            grab = new WebView(this);
+            setupGrab(grab);
+            rootView.addView(grab, 0, new FrameLayout.LayoutParams(-1, -1));   // behind everything: loads and plays, but you never see it
+        }
+        if (epChip == null) {
+            epChip = new TextView(this);
+            epChip.setTextColor(Color.WHITE); epChip.setTextSize(13);
+            epChip.setPadding(px(14), px(7), px(14), px(7));
+            GradientDrawable g = new GradientDrawable(); g.setColor(Color.parseColor("#E61E293B")); g.setCornerRadius(px(18)); g.setStroke(px(1), Color.parseColor("#334155"));
+            epChip.setBackground(g);
+            epChip.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { epStatusDialog(); } });
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = px(62);
+            rootView.addView(epChip, lp);
+        }
+        epChip.setVisibility(View.VISIBLE);
+        epChip.bringToFront();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        toast("📚 بديت • خل المتصفح مفتوح لين يخلص يدوّر");
+        epNext();
+    }
+
+    void epChipText(String s) { if (epChip != null) epChip.setText("📚 " + (epIdx + 1) + "/" + epQueue.size() + "  " + s + "  ✕"); }
+
+    void epNext() {
+        h.removeCallbacks(epTick);
+        if (epQueue == null) return;
+        epIdx++;
+        if (epIdx >= epQueue.size()) { epStop(false); epDone(); return; }
+        grabMedia.clear(); grabSrc = null; epWatched = false; epStep = 0; epFound = 0;
+        epStart = System.currentTimeMillis();
+        epChipText("أدوّر على " + epQueue.get(epIdx)[1]);
+        grab.stopLoading();
+        grab.loadUrl(epQueue.get(epIdx)[0]);
+        h.postDelayed(epTick, 2500);
+    }
+
+    final Runnable epTick = new Runnable() { public void run() {
+        if (epQueue == null || grab == null) return;
+        epStep++;
+        inject(grab);
+        grab.evaluateJavascript("window.__autonext=false;window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
+            if (epQueue == null) return;
+            String watch = "";
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(new JSONArray("[" + v + "]").getString(0));
+                JSONArray f = o.optJSONArray("f");
+                if (f != null) for (int k = 0; k < f.length(); k++) grabMedia.add(f.getString(k));
+                watch = o.optString("w", "");
+            } catch (Exception ignored) {}
+            long now = System.currentTimeMillis(), t = now - epStart;
+            String src = grabSrc;
+            String pick = src != null && !adLike(src) ? src : pickMain(new ArrayList<>(grabMedia), false);
+            if (pick != null) {
+                if (epFound == 0) { epFound = now; epChipText("لقيتها ✅"); }
+                // give the player 3s more so the real stream (master playlist) shows up, not the first thing it touched
+                if (now - epFound >= 3000 || src != null) { epSave(pick); epNext(); return; }
+            } else if (!epWatched && t > 12000 && !watch.isEmpty()) {
+                epWatched = true; epStart = now - 4000;
+                grab.loadUrl(watch);
+            } else if (t > 50000) {
+                String last = pickMain(new ArrayList<>(grabMedia), true);
+                if (last != null) epSave(last); else epFailed.add(epQueue.get(epIdx)[1]);
+                epNext(); return;
+            }
+            h.postDelayed(epTick, 2000);
+        }});
+    }};
+
+    void epSave(String u) {
+        String[] ep = epQueue.get(epIdx);
+        String t = grab.getTitle();
+        if (t != null) t = t.replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
+        if (t == null || t.length() < 2 || t.startsWith("http") || t.contains("about:")) t = ep[1];
+        if (t.length() > 70) t = t.substring(0, 70).trim();
+        if (!t.replaceAll("[٠-٩]", "").contains(ep[2])) t = t + " - الحلقة " + ep[2];
+        String page = grab.getUrl() != null && grab.getUrl().startsWith("http") ? grab.getUrl() : ep[0];
+        String ua = grab.getSettings().getUserAgentString();
+        epOk++;
+        if (u.toLowerCase(Locale.ROOT).contains(".m3u8")) {
+            Map<String, String> hd = new HashMap<>();
+            hd.put("User-Agent", ua);
+            hd.put("Referer", page);
+            hd.put("Origin", Uri.parse(page).getScheme() + "://" + Uri.parse(page).getHost());
+            String ck = CookieManager.getInstance().getCookie(u);
+            if (ck != null) hd.put("Cookie", ck);
+            HlsDownloader.queue(this, u, t, hd, new HlsDownloader.Done() { public void on(final String m) {
+                if (m.startsWith("❌")) runOnUiThread(new Runnable() { public void run() { toast(m); } });
+            }});
+        } else {
+            String l = u.toLowerCase(Locale.ROOT);
+            String ext = l.matches(".*\\.webm(\\?.*)?$") ? ".webm" : l.matches(".*\\.mkv(\\?.*)?$") ? ".mkv" : ".mp4";
+            download(u, null, null, t + ext, page);
+        }
+    }
+
+    void epDone() {
+        String m = "✅ بديت تحميل " + epOk + " حلقة • التقدّم في الإشعارات، وتنحفظ في التنزيلات ← Mane3.";
+        if (!epFailed.isEmpty()) m += "\n\n❌ ما لقيت الفيديو في (" + epFailed.size() + "):\n• " + android.text.TextUtils.join("\n• ", epFailed)
+            + "\n\nافتحها وشغّلها، وبعدين 📥 «الفيديو اللي شغّال».";
+        msg("📚 كل الحلقات", m);
+    }
+
+    void epStatusDialog() {
+        if (epQueue == null) return;
+        new AlertDialog.Builder(this).setTitle("📚 تحميل الحلقات")
+            .setMessage("وصلت " + (epIdx + 1) + " من " + epQueue.size() + "\nبديت تحميل: " + epOk + (epFailed.isEmpty() ? "" : "\nما لقيتها: " + epFailed.size())
+                + "\n\nخل المتصفح مفتوح لين يخلص يدوّر. التحميل نفسه يكمّل بالإشعارات.")
+            .setPositiveButton("كمّل", null)
+            .setNegativeButton("⏹️ وقّف", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) { epStop(true); } })
+            .show();
+    }
+
+    void epStop(boolean user) {
+        h.removeCallbacks(epTick);
+        boolean was = epQueue != null;
+        epQueue = null;
+        if (grab != null) {
+            try { grab.stopLoading(); grab.loadUrl("about:blank"); rootView.removeView(grab); grab.destroy(); } catch (Exception ignored) {}
+            grab = null;
+        }
+        grabMedia.clear();
+        if (epChip != null) epChip.setVisibility(View.GONE);
+        if (customView == null && zoomMode == 0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (user && was) toast("⏹️ وقّفت • اللي بدا تحميله يكمّل");
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    void setupGrab(final WebView g) {
+        WebSettings s = g.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportMultipleWindows(true);                 // popups go to onCreateWindow → dropped
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setAllowFileAccess(false);
+        s.setBlockNetworkImage(true);                      // no pictures needed to find the video
+        s.setUserAgentString(web.getSettings().getUserAgentString());
+        CookieManager.getInstance().setAcceptThirdPartyCookies(g, true);
+        g.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void media(String json, String title) {
+                try {
+                    JSONArray a = new JSONArray(json);
+                    for (int k = 0; k < a.length(); k++) {
+                        String u = a.getString(k);
+                        if (u == null || !u.startsWith("http")) continue;
+                        if ("__src".equals(title)) { if (!adLike(u)) grabSrc = u; } else grabMedia.add(u);
+                    }
+                } catch (Exception ignored) {}
+            }
+            @JavascriptInterface public void frame(String u) { if (u != null && u.startsWith("http")) frameSet.add(noFrag(u)); }
+            @JavascriptInterface public void video(boolean has) {}
+            @JavascriptInterface public void wall() {}
+            @JavascriptInterface public void skipped() {}
+            @JavascriptInterface public void orient(boolean big) {}
+            @JavascriptInterface public void sb(String id) {}
+            @JavascriptInterface public String bright(float d) { return ""; }
+            @JavascriptInterface public String vol(float d) { return ""; }
+            @JavascriptInterface public String home() { return "{}"; }
+            @JavascriptInterface public void zapped(String host, String sel) {}
+        }, "MB");
+        g.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView v, String u, Bitmap f) { inject(v); }
+            @Override public void onPageFinished(WebView v, String u) { inject(v); }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (!r.isForMainFrame()) return false;
+                if (!u.startsWith("http")) return true;
+                String hst = r.getUrl().getHost();
+                return hst == null || blockedHost(hst) || (!r.isRedirect() && !site(hst).equals(grabSite));   // stay on the series' site
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                String host = u.getHost();
+                String p = u.getPath() == null ? "" : u.getPath().toLowerCase(Locale.ROOT);
+                if (host != null && !r.isForMainFrame()) {
+                    int c = Rules.check(host);
+                    if (c == Rules.BLOCK_LIST || c == Rules.BLOCK_CUSTOM) return stub(u, r);
+                    if (Filters.shouldBlock(u.toString(), host, grabSite, reqType(r, p))) return stub(u, r);
+                    if ("GET".equals(r.getMethod())) {
+                        Map<String, String> rh = r.getRequestHeaders();
+                        String acc = rh == null ? null : rh.get("Accept");
+                        if (acc == null && rh != null) acc = rh.get("accept");
+                        if (((acc != null && acc.startsWith("text/html")) || frameSet.contains(noFrag(u.toString()))) && !skipFrame(u.toString())) {
+                            WebResourceResponse fr = frame(u.toString(), rh);
+                            if (fr != null) return fr;
+                        }
+                    }
+                }
+                if (p.endsWith(".mp4") || p.endsWith(".webm") || p.endsWith(".m3u8") || p.endsWith(".mkv") || p.endsWith(".mov")) grabMedia.add(u.toString());
+                return null;
+            }
+        });
+        g.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, android.os.Message msg) { return false; }
+            @Override public void onPermissionRequest(PermissionRequest req) { req.deny(); }
+            @Override public boolean onJsAlert(WebView v, String u, String m, JsResult r) { r.confirm(); return true; }
+            @Override public boolean onJsConfirm(WebView v, String u, String m, JsResult r) { r.cancel(); return true; }
+            @Override public boolean onJsPrompt(WebView v, String u, String m, String d, JsPromptResult r) { r.cancel(); return true; }
+            @Override public void onProgressChanged(WebView v, int pr) { if (pr > 30) inject(v); }
+        });
+        g.setDownloadListener(new DownloadListener() {
+            public void onDownloadStart(String u, String ua, String cd, String mime, long len) {
+                String l = (u + " " + mime + " " + cd).toLowerCase(Locale.ROOT);
+                if (l.contains("video/") || l.matches(".*\\.(mp4|mkv|webm)([?\\s\"].*)?$")) grabMedia.add(u);
+            }
+        });
     }
 
     // ---------- cast ----------
@@ -1833,6 +2129,7 @@ public class BrowserActivity extends Activity {
             "👆👆 ضغطتين على الفيديو (⏪10 / ⏯ / ⏩10): " + (getSharedPreferences("b", 0).getBoolean("dtap", true) ? "شغّال ✅" : "طافي"),
             "👉 التقديم بالسحب يمين ويسار: " + (getSharedPreferences("b", 0).getBoolean("gest", false) ? "شغّال ✅" : "طافي"),
             "⏭️ الحلقة الجاية",
+            epQueue != null ? "📚 تحميل الحلقات شغّال (" + (epIdx + 1) + "/" + epQueue.size() + ") — وقّفه" : "📚 نزّل كل الحلقات دفعة وحدة",
             "▶️ الحلقة الجاية تبدا بروحها: " + (getSharedPreferences("b", 0).getBoolean("autonext", true) ? "شغّال ✅" : "طافي"),
 "🚫 اخفي Shorts و Reels (يوتيوب وانستقرام): " + (getSharedPreferences("b", 0).getBoolean("nosh", false) ? "مخفية ✅" : "طافي"),
             "🎬 قفز إعلانات اليوتيوبرز داخل الفيديو: " + (getSharedPreferences("b", 0).getBoolean("sb", true) ? "شغّال ✅" : "طافي"),
@@ -1873,6 +2170,8 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("👆👆")) { boolean on = !bp.getBoolean("dtap", true); bp.edit().putBoolean("dtap", on).apply(); toast(on ? "👆👆 الضغطتين شغّالة" : "انطفت الضغطتين");
                 for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__dtap=" + on + ";window.__cmd&&__cmd('dtap'," + on + ")", null); }
             else if (it.startsWith("👉")) { boolean on = !bp.getBoolean("gest", false); bp.edit().putBoolean("gest", on).apply(); toast(on ? "👉 التقديم بالسحب شغّال" : "انطفى التقديم بالسحب"); for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__gest=" + on + ";window.__cmd&&__cmd('gest'," + on + ")", null); }
+            else if (it.startsWith("📚 تحميل الحلقات")) epStop(true);
+            else if (it.startsWith("📚 نزّل كل")) allEpisodes();
             else if (it.startsWith("⏭️ الحلقة")) web.evaluateJavascript("window.__cmd?__cmd('nextep',0):0", new ValueCallback<String>() { public void onReceiveValue(String v) { if (!"1".equals(v)) toast("ما لقيت الحلقة الجاية في هالصفحة"); } });
             else if (it.startsWith("▶️ الحلقة")) { boolean on = !bp.getBoolean("autonext", true); bp.edit().putBoolean("autonext", on).apply(); toast(on ? "▶️ لما تخلص الحلقة تبدا اللي بعدها" : "انطفى التشغيل التلقائي"); }
             else if (it.startsWith("🧹 امسح السجل")) { bp.edit().putBoolean("wipe", !wipeOn()).apply(); toast(wipeOn() ? "🧹 بيمسح السجل والكوكيز كل ما تسكّر المتصفح" : "انطفى المسح التلقائي"); }
@@ -2438,6 +2737,7 @@ public class BrowserActivity extends Activity {
     @Override protected void onDestroy() {
         if (wipeOn()) wipeAll();
         if (tts != null) try { tts.shutdown(); } catch (Exception ignored) {}
+        if (epQueue != null) epStop(false);
         for (Tab t : tabs) if (t.view != null) try { t.view.destroy(); } catch (Exception ignored) {}
         super.onDestroy();
     }

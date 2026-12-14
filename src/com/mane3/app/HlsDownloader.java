@@ -34,6 +34,20 @@ public class HlsDownloader {
         }}, "hls").start();
     }
 
+    /** For many episodes at once: two streams at a time, the rest wait their turn. */
+    static final ExecutorService QUEUE = Executors.newFixedThreadPool(2);
+
+    public static void queue(final Context ctx, final String url, final String title, final Map<String, String> headers, final Done done) {
+        if (!active.add(url)) return;
+        QUEUE.submit(new Runnable() { public void run() {
+            String msg;
+            try { msg = HlsDownloader.run(ctx.getApplicationContext(), url, title, headers); }
+            catch (Exception e) { msg = "❌ " + title + ": " + e.getMessage(); }
+            active.remove(url);
+            done.on(msg);
+        }});
+    }
+
     static byte[] fetch(String u, Map<String, String> h) throws IOException {
         IOException last = null;
         for (int t = 0; t < 4; t++) {

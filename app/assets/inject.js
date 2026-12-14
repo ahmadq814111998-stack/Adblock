@@ -278,6 +278,72 @@
     });
     return found;
   }
+  // 📥 all episodes: every link on the page that names an episode, of the biggest group (the series list, not "latest episodes" of other shows)
+  function epNumUrl(h) {
+    try { var p = decodeURIComponent(new URL(h).pathname).replace(/[-_\/+.]/g, ' '); } catch (e) { return null; }
+    var m = p.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).match(/(?:الحلقة|حلقة|episode|ep)\s*(\d{1,4})(?!\d)/i);
+    return m ? +m[1] : null;
+  }
+  window.__eplist = function () {
+    var site = function (h) { return h.replace(/^www\./, '').split('.').slice(-2).join('.'); };
+    var me = site(location.hostname), groups = {}, here = location.href.split('#')[0];
+    document.querySelectorAll('a[href]').forEach(function (a) {
+      var u = a.href.split('#')[0];
+      if (u.indexOf('http') !== 0) return;
+      try { if (site(new URL(u).hostname) !== me) return; } catch (e) { return; }
+      var t = (a.innerText || a.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+      var n = t && t.length <= 90 ? epNum(t) : null;
+      if (n == null) n = epNumUrl(u);
+      if (n == null || n < 1) return;
+      var key = (t.length <= 90 ? t : '').replace(/[٠-٩\d]+/g, '').replace(/الحلقة|حلقة|episode|ep\.?|والأخيرة|الأخيرة|مترجمة|مدبلجة|كاملة/gi, '').replace(/[^؀-ۿa-z]+/gi, '').toLowerCase();
+      var g = groups[key] = groups[key] || { k: key, l: [], seen: {}, here: false };
+      if (u === here) g.here = true;
+      if (g.seen[n]) return;
+      g.seen[n] = 1;
+      g.l.push({ n: n, u: u, t: (t && t.length <= 90 ? t : 'الحلقة ' + n) });
+    });
+    var best = null;
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k];
+      if (!best || g.l.length > best.l.length || (g.l.length === best.l.length && g.here && !best.here)) best = g;
+    });
+    var out = best ? best.l : [];
+    out.sort(function (a, b) { return a.n - b.n; });
+    return JSON.stringify(out);
+  };
+  // what the episode grabber needs from a page: direct video file links + a "watch" page link
+  window.__grabinfo = function () {
+    var f = [], w = '';
+    document.querySelectorAll('a[href]').forEach(function (a) {
+      var u = a.href;
+      if (/^https?:.*\.(mp4|mkv|webm)(\?|$)/i.test(u) && f.indexOf(u) < 0 && f.length < 20) f.push(u);
+      if (!w && u.indexOf('http') === 0 && u.split('#')[0] !== location.href.split('#')[0]) {
+        var t = (a.innerText || '').replace(/\s+/g, ' ').trim();
+        if ((t.length < 40 && /^(مشاهدة|شاهد|المشاهدة|سيرفرات المشاهدة|watch)/i.test(t)) || /\/(watch|watching)\/?$/i.test(u)) w = u;
+      }
+    });
+    return JSON.stringify({ f: f, w: w });
+  };
+  var PLAYSEL = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.fp-play,.play-button,.playbtn,.btn-play,#play,[aria-label="Play"],[class*="play-btn"],[class*="big-play"]';
+  function grabStep(step) {
+    var vs = document.querySelectorAll('video');
+    vs.forEach(function (v) {
+      try { v.muted = true; v.volume = 0; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
+      var s = v.currentSrc || v.src;
+      if (s && s.indexOf('http') === 0) try { B.media(JSON.stringify([s]), '__src'); } catch (e) {}
+    });
+    if (step % 2 === 1) document.querySelectorAll(PLAYSEL).forEach(function (b) { try { b.click(); } catch (e) {} });
+    if (TOP && !vs.length && step >= 4 && step % 3 === 1) {   // no player yet: try the next "server" tab
+      var sv = [].slice.call(document.querySelectorAll('li,button,a,span,div')).filter(function (e) {
+        if (e.children.length > 2) return false;
+        var t = (e.innerText || '').trim();
+        if (!t || t.length > 30 || !/(سيرفر|سرفر|server)/i.test(t)) return false;
+        return !(e.tagName === 'A' && e.href && e.href.indexOf('http') === 0 && e.href.split('#')[0] !== location.href.split('#')[0]);
+      });
+      if (sv.length) { window.__gsi = ((window.__gsi || 0) + 1) % sv.length; try { sv[window.__gsi].click(); } catch (e) {} }
+    }
+    return vs.length ? 1 : 0;
+  }
   var epBox = null, epTimer = null;
   function cancelNext() { clearInterval(epTimer); if (epBox) epBox.remove(); epBox = null; }
   function offerNext(auto) {
@@ -396,6 +462,7 @@
       return 1;
     }
     if (cmd === 'intro') { window.__intro = a; return 1; }
+    if (cmd === 'grab') return grabStep(a);
     if (cmd === 'hush') { document.querySelectorAll('video,audio').forEach(function (v) { try { v.pause(); v.muted = true; } catch (e) {} }); return 1; }
     return 0;
   }
