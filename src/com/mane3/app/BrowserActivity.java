@@ -1892,16 +1892,27 @@ public class BrowserActivity extends Activity {
         for (Object[] f : savedFiles()) if (folder.equals(f[6])) l.add(f);
         Collections.sort(l, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return natural((String) a[0], (String) b[0]); } });
         if (l.isEmpty()) { openDownloads(); return; }
-        String[] items = new String[l.size() + 2];
+        String[] items = new String[l.size() + 3];
         items[0] = "▶️ شغّلها كلها بالترتيب";
-        items[1] = "🔒 خبّ المسلسل كله بالخزنة";
-        for (int k = 0; k < l.size(); k++) items[k + 2] = fileRow(l.get(k));
+        items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
+        items[2] = "🔒 خبّ المسلسل كله بالخزنة";
+        for (int k = 0; k < l.size(); k++) items[k + 3] = fileRow(l.get(k));
         final int left = epLeft(folder);
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("📚 " + folder + " (" + l.size() + ")")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) playList(l, 0);
-                else if (w == 1) vaultGate(new Runnable() { public void run() { moveManyIn(l); } });
-                else savedActions(l.get(w - 2), l, w - 2);
+                else if (w == 1) {
+                    List<Object[]> it = new ArrayList<>();
+                    for (final Object[] f : l) it.add(new Object[]{f[0], f[1], f[2], f[5], new Runnable() { public void run() {
+                        long id = (Long) f[4];
+                        if (id >= 0) ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(id);
+                        else if (f[5] != null) ((File) f[5]).delete();
+                        else getContentResolver().delete((Uri) f[1], null, null);
+                    } }});
+                    dedupe(it, new Runnable() { public void run() { seriesList(folder); } });
+                }
+                else if (w == 2) vaultGate(new Runnable() { public void run() { moveManyIn(l); } });
+                else savedActions(l.get(w - 3), l, w - 3);
             }})
             .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openDownloads(); }});
         if (left > 0) b.setPositiveButton("📥 كمّل الباقي (" + left + ")", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ epResume(true); }});
@@ -2200,15 +2211,21 @@ public class BrowserActivity extends Activity {
         if (in != null) for (File f : in) if (f.isFile() && !f.getName().startsWith(".")) l.add(f);
         if (l.isEmpty()) { dir.delete(); vaultList(); return; }
         Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
-        String[] items = new String[l.size() + 2];
+        String[] items = new String[l.size() + 3];
         items[0] = "▶️ شغّلها كلها بالترتيب";
-        items[1] = "🔓 طلّع المسلسل كله للتنزيلات";
-        for (int k = 0; k < l.size(); k++) items[k + 2] = vaultRow(l.get(k));
+        items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
+        items[2] = "🔓 طلّع المسلسل كله للتنزيلات";
+        for (int k = 0; k < l.size(); k++) items[k + 3] = vaultRow(l.get(k));
         new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) playFiles(l, 0);
-                else if (w == 1) moveManyOut(l);
-                else vaultActions(l.get(w - 2), l, w - 2);
+                else if (w == 1) {
+                    List<Object[]> it = new ArrayList<>();
+                    for (final File f : l) it.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f, new Runnable() { public void run() { f.delete(); } }});
+                    dedupe(it, new Runnable() { public void run() { vaultSeries(dir); } });
+                }
+                else if (w == 2) moveManyOut(l);
+                else vaultActions(l.get(w - 3), l, w - 3);
             }})
             .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
             .show();
@@ -2444,6 +2461,66 @@ public class BrowserActivity extends Activity {
             for (int k = 0; k < on.length; k++) { on[k] = !any; lv.setItemChecked(k, !any); }
             nb.setText(any ? "الكل" : "بدون شي");
         }});
+    }
+
+    /** {has picture, has sound, length ms} of a saved file (MediaExtractor, no decoding). */
+    long[] avInfo(Uri u, File f) {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        long v = 0, a = 0, d = 0;
+        try {
+            if (f != null) ex.setDataSource(f.getPath()); else ex.setDataSource(this, u, null);
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                android.media.MediaFormat mf = ex.getTrackFormat(i);
+                String m = mf.getString(android.media.MediaFormat.KEY_MIME);
+                if (m == null) continue;
+                if (m.startsWith("video/")) v = 1;
+                if (m.startsWith("audio/")) a = 1;
+                if (mf.containsKey(android.media.MediaFormat.KEY_DURATION)) d = Math.max(d, mf.getLong(android.media.MediaFormat.KEY_DURATION) / 1000);
+            }
+        } catch (Exception e) { v = -1; }
+        finally { ex.release(); }
+        return new long[]{v, a, d};
+    }
+
+    static int epNo(String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+) - ").matcher(name);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    /** Same episode twice: keep the one with picture + sound (then the longest / biggest), delete the rest.
+     *  items: {name, Uri, size, File or null, Runnable delete}. Runs off the UI thread; then calls back. */
+    void dedupe(final List<Object[]> items, final Runnable after) {
+        toast("⏳ أفحص الحلقات…");
+        new Thread(new Runnable() { public void run() {
+            Map<Integer, List<Object[]>> by = new TreeMap<>();
+            for (Object[] it : items) { int n = epNo((String) it[0]); if (n < 0) continue; if (!by.containsKey(n)) by.put(n, new ArrayList<Object[]>()); by.get(n).add(it); }
+            int gone = 0; final List<String> silent = new ArrayList<>();
+            for (Map.Entry<Integer, List<Object[]>> e : by.entrySet()) {
+                List<Object[]> g = e.getValue();
+                Object[] best = null; long bestScore = -1;
+                long[][] info = new long[g.size()][];
+                for (int k = 0; k < g.size(); k++) {
+                    Object[] it = g.get(k);
+                    long[] in = avInfo((Uri) it[1], (File) it[3]);
+                    info[k] = in;
+                    long score = (in[0] == 1 ? 4L : 0) * 1000000000000L + (in[1] == 1 ? 2L : 0) * 1000000000000L + in[2] * 1000L + ((Long) it[2]) / 1000000L;
+                    if (score > bestScore) { bestScore = score; best = it; }
+                }
+                for (int k = 0; k < g.size(); k++) {
+                    Object[] it = g.get(k);
+                    if (it == best) { if (info[k][0] == 1 && info[k][1] == 0) silent.add(String.valueOf(e.getKey())); continue; }
+                    try { ((Runnable) it[4]).run(); gone++; } catch (Exception ignored) {}
+                }
+            }
+            final int fg = gone;
+            runOnUiThread(new Runnable() { public void run() {
+                String m = fg > 0 ? "🧹 حذفت " + fg + " نسخة مكررة، وخليت اللي فيها صوت وصورة." : "ما في حلقات مكررة ✅";
+                if (!silent.isEmpty()) m += "\n\n🔇 هذي بدون صوت ولا لها نسخة ثانية: الحلقة " + android.text.TextUtils.join("، ", silent)
+                    + "\nاحذفها ونزّلها مرة ثانية من سيرفر UpDown.";
+                msg("🧹 المكرر", m);
+                if (after != null) after.run();
+            }});
+        }}).start();
     }
 
     // ---------- series job: saved, so unfinished episodes come back by themselves ----------
