@@ -2438,10 +2438,25 @@ public class BrowserActivity extends Activity {
     void episodesDialog(final List<String[]> eps) {
         if (epQueue != null) { epStatusDialog(); return; }
         if (isProtected(web.getUrl())) { toast("هالموقع ما يسمح بالتحميل"); return; }
+        tidyVault(); tidyDownloads();
+        String folder = seriesName(web.getTitle());
+        Set<Integer> have = haveNums(savedFiles(), folder);
         final String[] items = new String[eps.size()];
         final boolean[] on = new boolean[eps.size()];
-        for (int k = 0; k < eps.size(); k++) { items[k] = eps.get(k)[1]; on[k] = true; }
-        final AlertDialog d = new AlertDialog.Builder(this).setTitle("📚 الحلقات (" + eps.size() + ") — شيل الصح عن اللي ما تبيها")
+        int missing = 0;
+        for (int k = 0; k < eps.size(); k++) {
+            String x = eps.get(k)[2].replaceAll("[^0-9]", "");
+            boolean got = !x.isEmpty() && have.contains(Integer.parseInt(x));
+            items[k] = (got ? "✅ " : "") + eps.get(k)[1] + (got ? "  (عندك)" : "");
+            on[k] = !got;
+            if (!got) missing++;
+        }
+        if (missing == 0) {
+            msg("📚 " + folder, "كل الحلقات (" + eps.size() + ") عندك ✅\n\n📂 فيديوهاتي أو 🔒 الخزنة ← 📚 " + folder);
+            return;
+        }
+        String title = missing < eps.size() ? "📚 الناقص: " + missing + " من " + eps.size() + " (اللي عندك ✅ ما عليها صح)" : "📚 الحلقات (" + eps.size() + ") — شيل الصح عن اللي ما تبيها";
+        final AlertDialog d = new AlertDialog.Builder(this).setTitle(title)
             .setMultiChoiceItems(items, on, new android.content.DialogInterface.OnMultiChoiceClickListener() { public void onClick(android.content.DialogInterface x, int w, boolean c) { on[w] = c; } })
             .setPositiveButton("📥 نزّلهم", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) {
                 List<String[]> pick = new ArrayList<>();
@@ -2619,9 +2634,17 @@ public class BrowserActivity extends Activity {
 
     /** Is episode n of this folder already saved (finished file)? */
     boolean epHave(List<Object[]> files, String folder, String n, int total) {
-        String pre = pad(n, total) + " - ";
-        for (Object[] f : files) if (folder.equals(f[6]) && ((String) f[0]).startsWith(pre)) return true;
-        return false;
+        String x = n.replaceAll("[^0-9]", "");
+        return !x.isEmpty() && haveNums(files, folder).contains(Integer.parseInt(x));
+    }
+
+    /** Episode numbers of this series he already has: 📂 فيديوهاتي folder + the vault folder. */
+    Set<Integer> haveNums(List<Object[]> files, String folder) {
+        Set<Integer> s = new HashSet<>();
+        for (Object[] f : files) if (folder.equals(f[6])) { int k = epNo((String) f[0]); if (k >= 0) s.add(k); }
+        File[] in = new File(vaultDir(), folder).listFiles();
+        if (in != null) for (File f : in) { int k = epNo(f.getName()); if (k >= 0 && f.length() > 0) s.add(k); }
+        return s;
     }
 
     synchronized void epMark(String key, boolean ok) {
