@@ -32,7 +32,32 @@ public class Updater {
         try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
     }
 
+    /** GitHub's API answers with the newest file right away; raw.githubusercontent can lag ~5 min behind a release. */
+    static final String API = "https://api.github.com/repos/ahmadq814111998-stack/adblock/contents/updates/";
+
+    static HttpURLConnection fresh(String name, String rawUrl) throws IOException {
+        try {
+            HttpURLConnection a = (HttpURLConnection) new URL(API + name + "?ref=main").openConnection();
+            a.setConnectTimeout(10000); a.setReadTimeout(30000); a.setUseCaches(false);
+            a.setRequestProperty("Accept", "application/vnd.github.raw");
+            a.setRequestProperty("User-Agent", "Mane3");
+            if (a.getResponseCode() == 200) return a;
+            a.disconnect();
+        } catch (IOException ignored) {}
+        HttpURLConnection r = (HttpURLConnection) new URL(rawUrl + "?t=" + System.currentTimeMillis()).openConnection();
+        r.setConnectTimeout(15000); r.setReadTimeout(30000); r.setUseCaches(false);
+        return r;
+    }
+
     static String get(String u) throws IOException {
+        if (u.equals(VERSION_URL)) {
+            HttpURLConnection con = fresh("version.json", u);
+            try (InputStream in = con.getInputStream()) {
+                ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                return b.toString("UTF-8");
+            } finally { con.disconnect(); }
+        }
         HttpURLConnection con = (HttpURLConnection) new URL(u + "?t=" + System.currentTimeMillis()).openConnection();
         con.setConnectTimeout(10000); con.setReadTimeout(15000);
         con.setUseCaches(false);
@@ -73,7 +98,7 @@ public class Updater {
         File f = new File(c.getCacheDir(), "update.apk");
         try {
             state = "downloading"; progress = 0;
-            HttpURLConnection con = (HttpURLConnection) new URL(apkUrl + "?t=" + System.currentTimeMillis()).openConnection();
+            HttpURLConnection con = apkUrl.endsWith("/updates/Mane3.apk") ? fresh("Mane3.apk", apkUrl) : (HttpURLConnection) new URL(apkUrl + "?t=" + System.currentTimeMillis()).openConnection();
             con.setConnectTimeout(15000); con.setReadTimeout(30000);
             long total = con.getContentLength(), got = 0;
             try (InputStream in = new BufferedInputStream(con.getInputStream()); OutputStream out = new FileOutputStream(f)) {

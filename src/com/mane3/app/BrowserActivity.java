@@ -1135,6 +1135,7 @@ public class BrowserActivity extends Activity {
         h.postDelayed(new Runnable() { public void run() { epResume(false); } }, 5000);   // closed mid-series last time: carry on
         h.postDelayed(new Runnable() { public void run() { try { offerContinue(); } catch (Exception ignored) {} } }, 1500);
         h.postDelayed(new Runnable() { public void run() { try { followCheck(); } catch (Exception ignored) {} } }, 20000);
+        h.postDelayed(new Runnable() { public void run() { updateCheck(); } }, 4000);
         Why.onDm = new Runnable() { public void run() { h.postDelayed(new Runnable() { public void run() { if (epQueue == null) epAfter(); } }, 1500); } };   // closed mid-series last time: carry on
         loadTabs();
         if (i != null && i.getData() != null) { tabs.add(new Tab(i.getData().toString(), "")); curTab = tabs.size() - 1; }
@@ -2319,6 +2320,39 @@ public class BrowserActivity extends Activity {
     }
 
 
+
+    // ---------- ⬆️ updates from inside the browser: a bar when there's a new version, one tap installs ----------
+    void updateCheck() {
+        final android.content.SharedPreferences m = getSharedPreferences("m", 0);
+        if (System.currentTimeMillis() - m.getLong("updCheckB", 0) < 3 * 3600000L && !"available".equals(Updater.state)) return;
+        m.edit().putLong("updCheckB", System.currentTimeMillis()).apply();
+        new Thread(new Runnable() { public void run() {
+            if (!"available".equals(Updater.state)) Updater.check(BrowserActivity.this);
+            if ("available".equals(Updater.state)) runOnUiThread(new Runnable() { public void run() { offerUpdate(); } });
+        }}).start();
+    }
+
+    void offerUpdate() {
+        final FrameLayout root = (FrameLayout) findViewById(android.R.id.content);
+        final TextView bar = new TextView(this);
+        bar.setText("⬆️ في نسخة جديدة " + Updater.latestName + " • اضغط وحدّث");
+        bar.setTextColor(Color.WHITE); bar.setTextSize(14); bar.setPadding(px(16), px(12), px(16), px(12));
+        bar.setBackground(round(Color.parseColor("#15803D"), 16));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        lp.setMargins(px(12), px(70), px(12), 0);
+        root.addView(bar, lp);
+        bar.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { root.removeView(bar); updateNow(); } });
+        h.postDelayed(new Runnable() { public void run() { try { root.removeView(bar); } catch (Exception ignored) {} } }, 15000);
+    }
+
+    void updateNow() {
+        if (!Updater.canInstall(this)) { toast("👈 اسمح لمانع يثبّت التحديثات، وبعدين ارجع واضغط مرة ثانية"); Updater.askInstallPermission(this); return; }
+        toast("⬇️ أنزّل التحديث…");
+        new Thread(new Runnable() { public void run() {
+            Updater.downloadAndInstall(BrowserActivity.this);
+            if ("error".equals(Updater.state)) runOnUiThread(new Runnable() { public void run() { toast("ما قدرت أنزّل التحديث • جرّب بعد شوي"); } });
+        }}).start();
+    }
 
     // ---------- 💾 space ----------
     long freeBytes() {
@@ -4060,6 +4094,7 @@ public class BrowserActivity extends Activity {
             "🕘 السجل",
             "⧉ التبويبات",
             "🕶️ تبويب خفي",
+            "available".equals(Updater.state) ? "⬆️ حدّث مانع لـ " + Updater.latestName : "",
             "📂 فيديوهاتي (التحميلات)",
             "📥 التحميلات الحين",
             lastWatching() != null ? "⏯️ كمّل المشاهدة" : "",
@@ -4131,6 +4166,7 @@ public class BrowserActivity extends Activity {
                 return;
             }
             if (it.startsWith("🐞")) { report(); return; }
+            if (it.startsWith("⬆️ حدّث")) { updateNow(); return; }
             if (it.startsWith("📥 التحميلات")) { downloadsNow(); return; }
             if (it.startsWith("⏯️ كمّل")) { continueWatching(true); return; }
             if (it.startsWith("⚡ سرعة")) { speedDialog(); return; }
@@ -4217,7 +4253,7 @@ public class BrowserActivity extends Activity {
         {"⏭️ الحلقة الجاية", "⏭️", "الحلقة الجاية"}, {"🔍", "🔍", "ابحث"}, {"🔄", "🔄", "تحديث"}, {"📤 شارك الرابط", "📤", "شارك"},
         {"🔗", "🔗", "انسخ الرابط"}, {"🌐 ترجم", "🌐", "ترجم"}, {"📖", "📖", "قراءة"}, {"🖼️ نافذة صغيرة (", "🖼️", "نافذة صغيرة"},
         {"🔊", "🔊", "اقرا بصوت"}, {"⏹️ وقّف القراءة", "⏹️", "وقّف القراءة"},
-        {"⏯️ كمّل", "⏯️", "كمّل المشاهدة"}, {"📥 التحميلات", "📥", "التحميلات"}, {"⚡ سرعة", "⚡", "سرعة الفيديو"}, {"⛶", "⛶", "تكبير الفيديو"}, {"📺", "📺", "على التلفزيون"}};
+        {"⬆️ حدّث", "⬆️", "حدّث مانع"}, {"⏯️ كمّل", "⏯️", "كمّل المشاهدة"}, {"📥 التحميلات", "📥", "التحميلات"}, {"⚡ سرعة", "⚡", "سرعة الفيديو"}, {"⛶", "⛶", "تكبير الفيديو"}, {"📺", "📺", "على التلفزيون"}};
 
     static final String[][] SETTINGS = {
         {"🎬 الفيديو", "👆👆", "👉", "▶️ الحلقة", "🎬 قفز", "⏭️ تخطّي", "⏲️", "🎧", "🖼️ نافذة صغيرة تلقائية", "🚫 اخفي", "🎬 شغّل فيديوهاتي"},
