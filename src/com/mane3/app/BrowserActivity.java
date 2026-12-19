@@ -1886,7 +1886,8 @@ public class BrowserActivity extends Activity {
         String n = (String) f[0];
         String ic = n.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|mov|ts|3gp)$") ? "🎬" : n.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|webp)$") ? "🖼️" : n.toLowerCase(Locale.ROOT).endsWith(".apk") ? "📦" : "📄";
         long sz = (Long) f[2], dt = (Long) f[3];
-        return ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
+        String pr = progress(n);
+        return ic + "  " + n + "\n      " + (pr.isEmpty() ? "" : pr + "  •  ") + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
     }
 
     /** One series folder, first episode to last (names start with the episode number). */
@@ -2071,6 +2072,7 @@ public class BrowserActivity extends Activity {
         }};
         h.postDelayed(tick, 1000);
         vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() { public void onPrepared(android.media.MediaPlayer mp) {
+            if (mp.getDuration() > 0) getSharedPreferences("b", 0).edit().putInt("ld:" + key.substring(3), mp.getDuration()).apply();
             if (mp.getVideoWidth() > mp.getVideoHeight()) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             boolean back = pos[0] > 0;
             int at = back ? pos[0] : getSharedPreferences("b", 0).getInt(key, 0);
@@ -2081,7 +2083,8 @@ public class BrowserActivity extends Activity {
             vv.start(); mc.show(3000);
         }});
         vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { public void onCompletion(android.media.MediaPlayer mp) {
-            pos[0] = 0; live[0] = false; getSharedPreferences("b", 0).edit().remove(key).apply(); dg.dismiss();
+            pos[0] = -1; live[0] = false; dg.dismiss();
+            watched(u, key.substring(3));
             if (next != null) h.postDelayed(new Runnable() { public void run() { next.run(); } }, 600);
         }});
         vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() { public boolean onError(android.media.MediaPlayer mp, int a, int b) {
@@ -2091,7 +2094,11 @@ public class BrowserActivity extends Activity {
         box.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (mc.isShowing()) mc.hide(); else mc.show(3000); } });
         dg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) {
             live[0] = false; h.removeCallbacks(tick);
-            try { int p = vv.isPlaying() ? vv.getCurrentPosition() : pos[0]; if (p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply(); } catch (Exception e) { }
+            if (pos[0] != -1) try {
+                int p = vv.isPlaying() ? vv.getCurrentPosition() : pos[0], dur = vv.getDuration();
+                if (dur > 0 && p >= dur - Math.max(60000, dur / 20)) { pos[0] = -1; watched(u, key.substring(3)); }   // closed during the end credits = finished
+                else if (p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply();
+            } catch (Exception e) { }
             try { vv.stopPlayback(); } catch (Exception e) { }
             setRequestedOrientation(oldOr);
         }});
@@ -2178,11 +2185,16 @@ public class BrowserActivity extends Activity {
         }
         Collections.sort(dirs, new Comparator<File>() { public int compare(File a, File b) { return a.getName().compareToIgnoreCase(b.getName()); } });
         Collections.sort(files, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
-        final int head = 2 + dirs.size();
+        purgeTrash();
+        File[] tr = new File(vaultDir(), ".trash").listFiles();
+        final int trN = tr == null ? 0 : tr.length;
+        final int head = 4 + dirs.size();
         String[] items = new String[head + files.size()];
         items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
         items[1] = "➕ ضيف فيديوهات للخزنة (من تلفون ثاني أو الملفات)";
-        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[2 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")"; }
+        items[2] = "🗑️ احذف الحلقة من الخزنة لما أخلصها: " + (delWatched() ? "شغّال ✅" : "طافي");
+        items[3] = "♻️ المحذوفة" + (trN > 0 ? " (" + trN + ")" : "");
+        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[4 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")" + seriesWhere(dirs.get(k)); }
         for (int k = 0; k < files.size(); k++) items[head + k] = vaultRow(files.get(k));
         if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
             getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
@@ -2198,7 +2210,9 @@ public class BrowserActivity extends Activity {
                     toast(!dl ? "📥 أي تحميل جديد يروح للخزنة 🔒" : "📥 التحميل يرجع للتنزيلات ← Mane3");
                     vaultList();
                 } else if (w == 1) pickIntoVault();
-                else if (w < head) vaultSeries(dirs.get(w - 2));
+                else if (w == 2) { getSharedPreferences("b", 0).edit().putBoolean("delw", !delWatched()).apply(); toast(delWatched() ? "🗑️ الحلقة تنحذف لما تخلصها" : "الحلقات تظل بعد ما تخلصها"); vaultList(); }
+                else if (w == 3) trashList();
+                else if (w < head) vaultSeries(dirs.get(w - 4));
                 else vaultActions(files.get(w - head), null, 0);
             }})
             .setNegativeButton("سكّر", null).show();
@@ -2206,7 +2220,73 @@ public class BrowserActivity extends Activity {
 
     String vaultRow(File f) {
         java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
-        return "🎬  " + f.getName() + "\n      " + mb(f.length()) + "  •  " + df.format(new Date(f.lastModified()));
+        String pr = progress(f.getName());
+        return (pr.startsWith("⏯") ? "⏯️ " : "🎬  ") + f.getName() + "\n      " + (pr.isEmpty() ? "" : pr + "  •  ") + mb(f.length()) + "  •  " + df.format(new Date(f.lastModified()));
+    }
+
+    /** "⏯️ وقفت عند 20:15 من 45:00" / "✅ شفتها" / "" */
+    String progress(String name) {
+        android.content.SharedPreferences p = getSharedPreferences("b", 0);
+        if (p.getBoolean("lw:" + name, false)) return "✅ شفتها";
+        int at = p.getInt("lp:" + name, 0), d = p.getInt("ld:" + name, 0);
+        if (at < 5000) return "";
+        return "⏯️ وقفت عند " + tfmt(at / 1000.0) + (d > 0 ? " من " + tfmt(d / 1000.0) + " (" + (at * 100L / d) + "%)" : "");
+    }
+
+    boolean delWatched() { return getSharedPreferences("b", 0).getBoolean("delw", true); }
+
+    File trashDir() { File t = new File(vaultDir(), ".trash"); t.mkdirs(); return t; }
+
+    /** Finished an episode: remember it; vault copy goes to the vault's bin (restorable 3 days) if he wants that. */
+    void watched(Uri u, String name) {
+        getSharedPreferences("b", 0).edit().remove("lp:" + name).putBoolean("lw:" + name, true).apply();
+        try {
+            if (!"file".equals(u.getScheme()) || !delWatched()) return;
+            File f = new File(u.getPath());
+            String vp = vaultDir().getCanonicalPath();
+            if (!f.getCanonicalPath().startsWith(vp + File.separator) || f.getCanonicalPath().contains("/.trash/")) return;
+            File p = f.getParentFile();
+            String folder = p != null && !p.getCanonicalPath().equals(vp) ? p.getName() : "";
+            File t = new File(trashDir(), (folder.isEmpty() ? "" : folder + "__") + f.getName());
+            if (f.renameTo(t)) { t.setLastModified(System.currentTimeMillis()); toast("✅ خلصت الحلقة • انحذفت من الخزنة (ترجعها من ♻️ المحذوفة لين ٣ أيام)"); }
+        } catch (Exception ignored) {}
+    }
+
+    /** ♻️ bin: restore or let it empty itself after 3 days. */
+    void trashList() {
+        final File[] fs = trashDir().listFiles();
+        if (fs == null || fs.length == 0) { toast("♻️ ما في شي محذوف"); vaultList(); return; }
+        String[] items = new String[fs.length];
+        for (int k = 0; k < fs.length; k++) items[k] = "♻️ " + fs[k].getName().replace("__", " / ") + "\n      " + mb(fs[k].length());
+        new AlertDialog.Builder(this).setTitle("♻️ المحذوفة (تنمسح بروحها بعد ٣ أيام)")
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                File f = fs[w]; String n = f.getName(), folder = "";
+                int i = n.indexOf("__"); if (i > 0) { folder = n.substring(0, i); n = n.substring(i + 2); }
+                File back = FastDownloader.unique(FastDownloader.vaultDir(BrowserActivity.this, folder), n);
+                getSharedPreferences("b", 0).edit().remove("lw:" + n).apply();
+                toast(f.renameTo(back) ? "↩️ رجعت للخزنة" : "ما قدرت");
+                trashList();
+            }})
+            .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
+            .show();
+    }
+
+    void purgeTrash() {
+        File[] fs = new File(vaultDir(), ".trash").listFiles();
+        if (fs != null) for (File f : fs) if (System.currentTimeMillis() - f.lastModified() > 3L * 86400000L) f.delete();
+    }
+
+    /** "  • ⏯️ الحلقة 4 عند 12:30" — where he is in this series. */
+    String seriesWhere(File dir) {
+        File[] in = dir.listFiles();
+        if (in == null) return "";
+        List<File> l = new ArrayList<>(Arrays.asList(in));
+        Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
+        for (File f : l) {
+            int at = getSharedPreferences("b", 0).getInt("lp:" + f.getName(), 0);
+            if (at >= 5000) return "\n      ⏯️ الحلقة " + Math.max(0, epNo(f.getName())) + " عند " + tfmt(at / 1000.0);
+        }
+        return "";
     }
 
     /** A series in the vault, first episode to last. */
