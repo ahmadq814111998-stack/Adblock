@@ -1768,14 +1768,34 @@ public class BrowserActivity extends Activity {
 
     void download(String u, String cd, String mime, String nice) { download(u, cd, mime, nice, web.getUrl()); }
 
-    void download(String u, String cd, String mime, String nice, String referer) {
+    void download(final String u, String cd, final String mime, String nice, final String referer) {
         try {
             if (isProtected(u) || u.contains("googlevideo.com")) { toast("هالموقع ما يسمح بالتحميل"); return; }
-            String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
+            final String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
+            final String ck = CookieManager.getInstance().getCookie(u);
+            final String ua = web.getSettings().getUserAgentString();
+            if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { dmEnqueue(u, name, mime, ck, ua, referer); return; }
+            Map<String, String> h = new HashMap<>();
+            h.put("User-Agent", ua);
+            if (ck != null) h.put("Cookie", ck);
+            if (referer != null && referer.startsWith("http")) { h.put("Referer", referer); h.put("Origin", Uri.parse(referer).getScheme() + "://" + Uri.parse(referer).getHost()); }
+            toast(vaultDl() ? "⚡ بدا التحميل للخزنة 🔒" : "⚡ بدا التحميل • التقدّم بالإشعارات");
+            FastDownloader.start(this, u, name, mime, h, new FastDownloader.Fallback() { public void run() {
+                runOnUiThread(new Runnable() { public void run() { dmEnqueue(u, name, mime, ck, ua, referer); } });
+            }}, new FastDownloader.Done() { public void on(final String m) {
+                runOnUiThread(new Runnable() { public void run() { toast(m); } });
+            }});
+        } catch (Exception e) {
+            toast("ما قدرت أحمّل: " + e.getMessage());
+        }
+    }
+
+    /** Plain system download (one connection): for servers without Range support and small files. */
+    void dmEnqueue(String u, String name, String mime, String ck, String ua, String referer) {
+        try {
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
-            String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) r.addRequestHeader("Cookie", ck);
-            r.addRequestHeader("User-Agent", web.getSettings().getUserAgentString());
+            r.addRequestHeader("User-Agent", ua);
             if (referer != null && referer.startsWith("http")) r.addRequestHeader("Referer", referer);
             r.setTitle(name);
             r.setDescription("متصفح مانع");
@@ -1785,7 +1805,6 @@ public class BrowserActivity extends Activity {
             else r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name);
             if (mime != null) r.setMimeType(mime);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            toast(v ? "📥 بدا التحميل للخزنة 🔒" : "📥 بدا التحميل • تلقاه في ⋮ ← 📂 فيديوهاتي");
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
         }
@@ -2500,6 +2519,7 @@ public class BrowserActivity extends Activity {
             "🕶️ تبويب خفي",
             "📂 فيديوهاتي (التحميلات)",
             "🔒 الخزنة (فيديوهات مخفية)",
+            "⚡ التحميل السريع (8 اتصالات): " + (getSharedPreferences("b", 0).getBoolean("fast", true) ? "شغّال ✅" : "طافي"),
             "🔍 ابحث في الصفحة",
             "🌐 ترجم الصفحة للعربي",
             "🌙 الوضع الليلي للمواقع: " + (darkOn() ? "شغّال ✅" : "طافي"),
@@ -2591,6 +2611,7 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("🔠")) textSizeDialog();
             else if (it.startsWith("📂")) openDownloads();
             else if (it.startsWith("🔒 الخزنة")) openVault();
+            else if (it.startsWith("⚡ التحميل السريع")) { boolean f = !getSharedPreferences("b", 0).getBoolean("fast", true); getSharedPreferences("b", 0).edit().putBoolean("fast", f).apply(); toast(f ? "⚡ التحميل السريع شغّال" : "التحميل العادي"); }
             else if (it.startsWith("🌍")) { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)), "افتح في…")); } catch (Exception ignored) {} }
             else if (it.startsWith("📤 شارك مانع")) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
                 "🛡️ جرّب «مانع»: يمنع الدعايات من الألعاب والبرامج والمواقع، وفيه متصفح بدون دعايات.\n\n📥 حمّله من هني:\nhttps://github.com/ahmadq814111998-stack/adblock/raw/main/updates/Mane3.apk"), "شارك مانع"));

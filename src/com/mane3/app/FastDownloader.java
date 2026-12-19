@@ -1,0 +1,197 @@
+package com.mane3.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * ⚡ Many connections at once (HTTP Range), like IDM/ADM. Servers often cap each connection,
+ * so 8 connections ≈ up to 8x faster. If the server doesn't support Range (or the file is small),
+ * returns false from the probe and the caller falls back to DownloadManager.
+ */
+public class FastDownloader {
+    public interface Done { void on(String msg); }
+    public interface Fallback { void run(); }
+
+    static final int CONNS = 8;
+    static final long CHUNK = 2L * 1024 * 1024;
+    static final long MIN_SIZE = 3L * 1024 * 1024;
+    static final ExecutorService QUEUE = Executors.newFixedThreadPool(2);
+    static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
+
+    public static void start(final Context ctx, final String url, final String name, final String mime, final Map<String, String> h,
+                             final Fallback fallback, final Done done) {
+        if (!active.add(url)) { done.on("هالملف يتحمّل الحين"); return; }
+        QUEUE.submit(new Runnable() { public void run() {
+            String msg;
+            try {
+                long size = probe(url, h);
+                if (size < MIN_SIZE) { active.remove(url); fallback.run(); return; }
+                msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, h, size);
+            } catch (Exception e) { msg = "❌ " + name + ": " + e.getMessage(); }
+            active.remove(url);
+            done.on(msg);
+        }});
+    }
+
+    static HttpURLConnection open(String u, Map<String, String> h, long from, long to) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        for (Map.Entry<String, String> e : h.entrySet()) if (e.getValue() != null) c.setRequestProperty(e.getKey(), e.getValue());
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("Range", "bytes=" + from + "-" + to);
+        return c;
+    }
+
+    /** Total size if the server answers Range with 206, else -1. */
+    static long probe(String u, Map<String, String> h) {
+        HttpURLConnection c = null;
+        try {
+            c = open(u, h, 0, 0);
+            if (c.getResponseCode() != 206) return -1;
+            String ct = c.getContentType();
+            if (ct != null && ct.toLowerCase(Locale.ROOT).startsWith("text/")) return -1;
+            String cr = c.getHeaderField("Content-Range");
+            if (cr == null || !cr.contains("/")) return -1;
+            String tot = cr.substring(cr.lastIndexOf('/') + 1).trim();
+            return tot.equals("*") ? -1 : Long.parseLong(tot);
+        } catch (Exception e) { return -1; }
+        finally { if (c != null) c.disconnect(); }
+    }
+
+    static String run(Context ctx, final String url, String name, String mime, final Map<String, String> h, final long size) throws Exception {
+        if (mime == null) mime = name.toLowerCase(Locale.ROOT).endsWith(".mkv") ? "video/x-matroska" : name.toLowerCase(Locale.ROOT).endsWith(".webm") ? "video/webm" : "video/mp4";
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        int nid = 3000 + (int) (System.currentTimeMillis() % 1000);
+        Notification.Builder nb;
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(new NotificationChannel("dl", "التحميلات", NotificationManager.IMPORTANCE_LOW));
+            nb = new Notification.Builder(ctx, "dl");
+        } else nb = new Notification.Builder(ctx);
+        nb.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("⚡ " + name).setOngoing(true).setOnlyAlertOnce(true);
+        nm.notify(nid, nb.build());
+
+        boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
+        Uri uri = null; File file = null; ParcelFileDescriptor pfd = null; FileOutputStream fos;
+        if (vault) {
+            File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
+            try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
+            file = unique(dir, name); fos = new FileOutputStream(file);
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues v = new ContentValues();
+            v.put("_display_name", name); v.put("mime_type", mime);
+            v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
+            uri = ctx.getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
+            if (uri == null) throw new IOException("ما قدرت أسوي الملف");
+            pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
+            fos = new FileOutputStream(pfd.getFileDescriptor());
+        } else {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
+            dir.mkdirs(); file = unique(dir, name); fos = new FileOutputStream(file);
+        }
+        final FileChannel ch = fos.getChannel();
+        final AtomicLong next = new AtomicLong(0), got = new AtomicLong(0);
+        final String[] err = {null};
+        ExecutorService pool = Executors.newFixedThreadPool(CONNS);
+        List<Future<?>> fs = new ArrayList<>();
+        for (int k = 0; k < CONNS; k++) fs.add(pool.submit(new Runnable() { public void run() {
+            byte[] buf = new byte[65536];
+            while (err[0] == null) {
+                long from = next.getAndAdd(CHUNK);
+                if (from >= size) return;
+                long to = Math.min(size, from + CHUNK) - 1;
+                long pos = from;
+                for (int t = 0; t < 5 && pos <= to && err[0] == null; t++) {
+                    HttpURLConnection c = null;
+                    try {
+                        c = open(url, h, pos, to);
+                        int code = c.getResponseCode();
+                        if (code != 206) throw new IOException("HTTP " + code);
+                        InputStream in = c.getInputStream();
+                        int n;
+                        while (pos <= to && (n = in.read(buf, 0, (int) Math.min(buf.length, to - pos + 1))) > 0) {
+                            ByteBuffer bb = ByteBuffer.wrap(buf, 0, n);
+                            long p = pos;
+                            while (bb.hasRemaining()) p += ch.write(bb, p);
+                            pos += n; got.addAndGet(n);
+                        }
+                        in.close();
+                    } catch (IOException e) {
+                        if (t == 4) { err[0] = e.getMessage(); return; }
+                        try { Thread.sleep(1000L * (t + 1)); } catch (InterruptedException ie) { return; }
+                    } finally { if (c != null) c.disconnect(); }
+                }
+                if (pos <= to && err[0] == null) { err[0] = "انقطع"; return; }
+            }
+        }}));
+        pool.shutdown();
+        long t0 = System.currentTimeMillis(), lastB = 0, lastT = t0;
+        double speed = 0;
+        while (!pool.awaitTermination(1, TimeUnit.SECONDS)) {
+            long now = System.currentTimeMillis(), b = got.get();
+            double inst = (b - lastB) * 1000.0 / Math.max(1, now - lastT);
+            speed = speed == 0 ? inst : speed * 0.7 + inst * 0.3;
+            lastB = b; lastT = now;
+            int pct = (int) (b * 100 / size);
+            String left = speed > 1000 ? " • باقي " + eta((size - b) / speed) : "";
+            nb.setProgress(100, pct, false).setContentText(pct + "% • " + mb(b) + " / " + mb(size) + " • " + mb((long) speed) + "/ث" + left);
+            nm.notify(nid, nb.build());
+        }
+        try { ch.close(); fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+        if (err[0] != null || got.get() < size) {
+            if (uri != null) ctx.getContentResolver().delete(uri, null, null);
+            if (file != null) file.delete();
+            nm.cancel(nid);
+            throw new IOException(err[0] != null ? err[0] : "ما كمل");
+        }
+        if (uri != null) { ContentValues v = new ContentValues(); v.put("is_pending", 0); ctx.getContentResolver().update(uri, v, null, null); }
+        long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);
+        nb.setOngoing(false).setProgress(0, 0, false).setSmallIcon(android.R.drawable.stat_sys_download_done)
+          .setContentTitle("✅ خلص التحميل").setContentText(name + " • " + mb(size) + " في " + eta(secs)).setAutoCancel(true);
+        if (uri != null) {
+            Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        nm.notify(nid, nb.build());
+        return vault ? "✅ خلص: " + name + " (🔒 الخزنة)" : "✅ خلص: " + name;
+    }
+
+    static File unique(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; ; i++) { f = new File(dir, base + " (" + i + ")" + ext); if (!f.exists()) return f; }
+    }
+
+    static String mb(long b) {
+        if (b < 1024 * 1024) return Math.max(0, b / 1024) + " KB";
+        double m = b / 1048576.0;
+        return m >= 1024 ? String.format(Locale.US, "%.2f GB", m / 1024) : String.format(Locale.US, m >= 100 ? "%.0f MB" : "%.1f MB", m);
+    }
+
+    static String eta(double s) {
+        long x = (long) s;
+        if (x < 60) return x + " ث";
+        if (x < 3600) return (x / 60) + " د " + (x % 60) + " ث";
+        return (x / 3600) + " س " + (x % 3600 / 60) + " د";
+    }
+}

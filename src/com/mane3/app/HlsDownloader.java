@@ -156,21 +156,29 @@ public class HlsDownloader {
             dir.mkdirs(); file = new File(dir, name);
             out = new FileOutputStream(file);
         }
-        ExecutorService pool = Executors.newFixedThreadPool(6);
+        ExecutorService pool = Executors.newFixedThreadPool(8);
         try {
             if (init != null) out.write(fetch(init, h));
             final Map<String, String> hh = h;
             int total = segs.size();
-            for (int i = 0; i < total; i += 12) {
-                List<Future<byte[]>> fs = new ArrayList<>();
-                for (int j = i; j < Math.min(total, i + 12); j++) {
-                    final String s = segs.get(j);
+            // Sliding window: keep 8 connections busy all the time (old way waited for the slowest of each 12).
+            List<Future<byte[]>> fs = new ArrayList<>();
+            int sub = 0; long bytes = 0, t0 = System.currentTimeMillis(), lastN = 0;
+            for (int i = 0; i < total; i++) {
+                while (sub < total && sub < i + 24) {
+                    final String s = segs.get(sub++);
                     fs.add(pool.submit(new Callable<byte[]>() { public byte[] call() throws Exception { return fetch(s, hh); } }));
                 }
-                for (Future<byte[]> f : fs) out.write(f.get());
-                int done = Math.min(total, i + 12);
-                nb.setProgress(total, done, false).setContentText(done * 100 / total + "%");
-                nm.notify(nid, nb.build());
+                byte[] b = fs.get(i).get();
+                fs.set(i, null);
+                out.write(b); bytes += b.length;
+                long now = System.currentTimeMillis();
+                if (now - lastN > 1000 || i == total - 1) {
+                    lastN = now;
+                    double sp = bytes * 1000.0 / Math.max(1, now - t0);
+                    nb.setProgress(total, i + 1, false).setContentText((i + 1) * 100 / total + "% • " + FastDownloader.mb(bytes) + " • " + FastDownloader.mb((long) sp) + "/ث");
+                    nm.notify(nid, nb.build());
+                }
             }
             out.close();
         } catch (Exception e) {
