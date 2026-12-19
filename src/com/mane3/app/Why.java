@@ -109,6 +109,8 @@ public class Why extends BroadcastReceiver {
                 if (m.startsWith("video/")) video = true;
                 if (m.startsWith("audio/") && canPlay(ex.getTrackFormat(i))) audio = true;
             }
+            boolean vlc = false; try { c.getPackageManager().getPackageInfo("org.videolan.vlc", 0); vlc = true; } catch (Exception ignored) {}
+            if (video && !audio && vlc && hasAnyAudio(ex)) return false;   // AC-3 sound: plays fine in his VLC, keep it
             if (video && !audio && episode) return true;
             if (video && !audio) notifyFail(c, "🔇 " + name, "الحلقة نزلت بس بدون صوت يشتغل بتلفونك (يا ما فيها صوت، يا صوتها نوعه ما يشتغل عندك).\n👈 احذفها، وبصفحة الحلقة اختار سيرفر مشاهدة ثاني (مثل Streamtape أو Mixdrop أو UpDown)، شغّله واضغط 📥 ← «الفيديو اللي شغّال».");
         } catch (Exception ignored) {
@@ -124,6 +126,11 @@ public class Why extends BroadcastReceiver {
                 f.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT) ? f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) : 2);
             return new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(x) != null;
         } catch (Exception e) { return true; }
+    }
+
+    static boolean hasAnyAudio(android.media.MediaExtractor ex) {
+        for (int i = 0; i < ex.getTrackCount(); i++) { String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME); if (m != null && m.startsWith("audio/")) return true; }
+        return false;
     }
 
     public static void checkSound(Context c, Uri uri, String path, String name) { checkSound(c, uri, path, name, false); }

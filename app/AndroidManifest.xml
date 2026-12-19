@@ -96,6 +96,7 @@
         </service>
         <activity android:name=".LaunchActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <service android:name=".DlService" android:exported="false"/>
+        <provider android:name=".VaultProvider" android:authorities="com.mane3.app.vault" android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".AdVpn" android:exported="true" android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService"/>

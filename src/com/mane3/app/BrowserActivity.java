@@ -1933,7 +1933,7 @@ public class BrowserActivity extends Activity {
         if (i >= l.size()) return;
         Object[] f = l.get(i);
         Runnable next = i + 1 < l.size() ? new Runnable() { public void run() { toast("⏭️ " + l.get(i + 1)[0]); playList(l, i + 1); } } : null;
-        playLocal((Uri) f[1], (String) f[0], next);
+        smartPlay((Uri) f[1], (File) f[5], (String) f[0], next);
     }
 
     static String mb(long b) {
@@ -2007,7 +2007,7 @@ public class BrowserActivity extends Activity {
                 Uri u = (Uri) f[1];
                 if (w == 4) { vaultGate(new Runnable() { public void run() { moveToVault(f); } }); return; }
                 if (w == 0) {
-                    if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { if (list != null) playList(list, idx); else playLocal(u, n, null); return; }
+                    if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { if (list != null) playList(list, idx); else smartPlay(u, (File) f[5], n, null); return; }
                     w = 3;
                 }
                 if (w == 3) {
@@ -2238,7 +2238,7 @@ public class BrowserActivity extends Activity {
         if (i >= l.size()) return;
         File f = l.get(i);
         Runnable next = i + 1 < l.size() ? new Runnable() { public void run() { toast("⏭️ " + l.get(i + 1).getName()); playFiles(l, i + 1); } } : null;
-        playLocal(Uri.fromFile(f), f.getName(), next);
+        smartPlay(Uri.fromFile(f), f, f.getName(), next);
     }
 
     /** Back to the list the file was in. */
@@ -2249,9 +2249,10 @@ public class BrowserActivity extends Activity {
 
     void vaultActions(final File f, final List<File> list, final int idx) {
         new AlertDialog.Builder(this).setTitle(f.getName())
-            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 4) { openOther(VaultProvider.uriFor(f), f.getName(), false); return; }
                 if (w == 0) {
-                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) { if (list != null) playFiles(list, idx); else playLocal(Uri.fromFile(f), f.getName(), null); }
+                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) { if (list != null) playFiles(list, idx); else smartPlay(Uri.fromFile(f), f, f.getName(), null); }
                     else toast("هذا مو فيديو");
                 } else if (w == 1) moveManyOut(Collections.singletonList(f));
                 else if (w == 2) {
@@ -2274,6 +2275,46 @@ public class BrowserActivity extends Activity {
                         }}).setNegativeButton("لا", null).show();
                 }
             }}).show();
+    }
+
+    static final String VLC = "org.videolan.vlc";
+
+    boolean vlcHere() { try { getPackageManager().getPackageInfo(VLC, 0); return true; } catch (Exception e) { return false; } }
+
+    /** Video has a sound track the phone can't decode (AC-3 / E-AC-3 from VideoTube): our player would be silent. */
+    boolean soundNeedsVlc(Uri u, File f) {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        try {
+            if (f != null) ex.setDataSource(f.getPath()); else ex.setDataSource(this, u, null);
+            boolean any = false, ok = false;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                android.media.MediaFormat mf = ex.getTrackFormat(i);
+                String m = mf.getString(android.media.MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) { any = true; if (Why.canPlay(mf)) ok = true; }
+            }
+            return any && !ok;
+        } catch (Exception e) { return false; }
+        finally { ex.release(); }
+    }
+
+    /** Opens the file in another app (VLC first if asked). Vault files go through our VaultProvider. */
+    void openOther(Uri u, String name, boolean vlcOnly) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, mimeOf(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("title", name);
+            if (vlcOnly) { i.setPackage(VLC); startActivity(i); }
+            else startActivity(Intent.createChooser(i, "افتح بـ…"));
+        } catch (Exception e) { toast("ما في برنامج يفتحه • نزّل VLC من المتجر"); }
+    }
+
+    /** ▶️: our player, unless the sound only plays in VLC — then VLC (or tell him to get it). */
+    void smartPlay(final Uri u, final File f, final String name, final Runnable next) {
+        if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
+        final Uri share = f != null ? VaultProvider.uriFor(f) : u;
+        if (vlcHere()) { toast("🎬 صوت هالحلقة يشتغل بـVLC بس • أفتحها فيه"); openOther(share, name, true); return; }
+        new AlertDialog.Builder(this).setTitle("🔇 صوتها ما يشتغل هني")
+            .setMessage("صوت هالفيديو نوعه (AC-3) ما يشتغل بمشغّل تلفونك.\nنزّل VLC من المتجر وينفتح فيه بصوت.")
+            .setPositiveButton("شغّل بدون صوت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ playLocal(u, name, next); }})
+            .setNegativeButton("إلغاء", null).show();
     }
 
     static void pipe(java.io.InputStream in, java.io.OutputStream out) throws java.io.IOException {

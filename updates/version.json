@@ -1,6 +1,6 @@
 {
-  "versionCode": 79,
-  "versionName": "11.3",
-  "notes": "📡 «كل الحلقات»: إذا السيرفر اللي اخترته (مثل UpDown) ما فيه الحلقة، يجرب السيرفرات الثانية بروحه وحدة وحدة (غير VideoTube).",
+  "versionCode": 80,
+  "versionName": "11.4",
+  "notes": "🎬 حلقات VideoTube: صوتها نوعه ما يشتغل بمشغّل التلفون بس يشتغل بـVLC. الحين ▶️ «شغّل» يفتحها بـVLC بروحه إذا صوتها يحتاجه (حتى اللي بالخزنة)، ومانع ما يحذفها إذا VLC موجود. وبالخزنة صار في «🎬 افتح بـVLC».",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }
