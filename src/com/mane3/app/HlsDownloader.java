@@ -295,12 +295,175 @@ public class HlsDownloader {
         }
     }
 
+    /**
+     * Rebuilds the sound as plain stereo AAC (decode → proper downmix → encode) and copies the picture as is.
+     * For files whose sound VLC plays but the phone's player doesn't (5.1 / odd AAC profiles / broken headers).
+     */
+    public static void stereo(File in, String outPath) throws Exception {
+        android.media.MediaExtractor ax = new android.media.MediaExtractor();
+        ax.setDataSource(in.getPath());
+        int at = track(ax, "audio/");
+        if (at < 0) { ax.release(); throw new IOException("ما لقيت صوت بالملف"); }
+        ax.selectTrack(at);
+        android.media.MediaFormat af = ax.getTrackFormat(at);
+        long firstA = ax.getSampleTime();
+        android.media.MediaCodec dec = android.media.MediaCodec.createDecoderByType(af.getString(android.media.MediaFormat.KEY_MIME));
+        dec.configure(af, null, null, 0);
+        dec.start();
+        int rate = af.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE) ? af.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) : 48000;
+        android.media.MediaCodec enc = null;
+        android.media.MediaFormat encOut = null;
+        File tmp = new File(in.getParentFile(), ".snd-" + System.currentTimeMillis());
+        DataOutputStream frames = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(tmp), 1 << 20));
+        android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo(), eb = new android.media.MediaCodec.BufferInfo();
+        long pcmFrames = 0; int ch = 2; boolean inDone = false, decDone = false, encDone = false;
+        byte[] pcm = new byte[0];
+        try {
+            while (!encDone) {
+                if (!inDone) {
+                    int ii = dec.dequeueInputBuffer(5000);
+                    if (ii >= 0) {
+                        java.nio.ByteBuffer ib = dec.getInputBuffer(ii);
+                        int sz = ax.readSampleData(ib, 0);
+                        if (sz < 0) { dec.queueInputBuffer(ii, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true; }
+                        else { dec.queueInputBuffer(ii, 0, sz, ax.getSampleTime(), 0); ax.advance(); }
+                    }
+                }
+                if (!decDone) {
+                    int oi = dec.dequeueOutputBuffer(bi, 5000);
+                    if (oi == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        android.media.MediaFormat of = dec.getOutputFormat();
+                        ch = of.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT) ? of.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) : 2;
+                        if (of.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) rate = of.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE);
+                    } else if (oi >= 0) {
+                        if (enc == null) {
+                            android.media.MediaFormat ef = android.media.MediaFormat.createAudioFormat("audio/mp4a-latm", rate, 2);
+                            ef.setInteger(android.media.MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+                            ef.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 160000);
+                            ef.setInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE, 1 << 16);
+                            enc = android.media.MediaCodec.createEncoderByType("audio/mp4a-latm");
+                            enc.configure(ef, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE);
+                            enc.start();
+                        }
+                        java.nio.ByteBuffer ob = dec.getOutputBuffer(oi);
+                        int n = bi.size / 2 / Math.max(1, ch);   // frames of 16-bit samples
+                        if (pcm.length < n * 4) pcm = new byte[n * 4];
+                        ob.position(bi.offset); ob.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        java.nio.ShortBuffer sb = ob.slice().order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+                        for (int f = 0; f < n; f++) {
+                            float l, r;
+                            int b = f * ch;
+                            if (ch == 1) { l = r = sb.get(b); }
+                            else if (ch == 2) { l = sb.get(b); r = sb.get(b + 1); }
+                            else {   // FL FR FC (LFE) BL BR …: centre (dialogue!) + surrounds folded in
+                                float c = ch >= 3 ? sb.get(b + 2) : 0, bl = ch >= 5 ? sb.get(b + (ch >= 6 ? 4 : 3)) : 0, br = ch >= 6 ? sb.get(b + 5) : (ch >= 5 ? sb.get(b + 4) : 0);
+                                l = (sb.get(b) + 0.707f * c + 0.5f * bl) * 0.6f;
+                                r = (sb.get(b + 1) + 0.707f * c + 0.5f * br) * 0.6f;
+                            }
+                            short L = (short) Math.max(-32768, Math.min(32767, Math.round(l))), R = (short) Math.max(-32768, Math.min(32767, Math.round(r)));
+                            pcm[f * 4] = (byte) L; pcm[f * 4 + 1] = (byte) (L >> 8); pcm[f * 4 + 2] = (byte) R; pcm[f * 4 + 3] = (byte) (R >> 8);
+                        }
+                        boolean last = (bi.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        dec.releaseOutputBuffer(oi, false);
+                        int off = 0;
+                        while (off < n * 4 || last) {   // feed the encoder (in pieces that fit)
+                            int ei = enc.dequeueInputBuffer(10000);
+                            if (ei < 0) { drain(enc, eb, frames, firstA); if (encOut == null && enc.getOutputFormat() != null) { } continue; }
+                            java.nio.ByteBuffer eib = enc.getInputBuffer(ei);
+                            int put = Math.min(eib.capacity() / 4 * 4, n * 4 - off);
+                            eib.clear(); eib.put(pcm, off, put);
+                            long pts = (pcmFrames + off / 4) * 1000000L / rate;
+                            boolean end = last && off + put >= n * 4;
+                            enc.queueInputBuffer(ei, 0, put, firstA + pts, end ? android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                            off += put;
+                            if (end) break;
+                        }
+                        pcmFrames += n;
+                        if (last) decDone = true;
+                    }
+                }
+                if (enc != null) {
+                    int r = drain(enc, eb, frames, firstA);
+                    if (r == 1) encOut = enc.getOutputFormat();
+                    if (r == 2) encDone = true;
+                    if (encOut == null) try { encOut = enc.getOutputFormat(); if (!encOut.containsKey("csd-0")) encOut = null; } catch (Exception ignored) {}
+                } else if (decDone) throw new IOException("الصوت فاضي");
+            }
+            frames.close();
+            if (encOut == null) encOut = enc.getOutputFormat();
+        } catch (Exception e) {
+            try { frames.close(); } catch (Exception ignored) {}
+            tmp.delete(); throw e;
+        } finally {
+            try { dec.stop(); dec.release(); } catch (Exception ignored) {}
+            try { if (enc != null) { enc.stop(); enc.release(); } } catch (Exception ignored) {}
+            ax.release();
+        }
+        // picture as is + the new sound
+        android.media.MediaExtractor vx = new android.media.MediaExtractor();
+        android.media.MediaMuxer mx = null;
+        DataInputStream fr = new DataInputStream(new BufferedInputStream(new FileInputStream(tmp), 1 << 20));
+        try {
+            vx.setDataSource(in.getPath());
+            int vt = track(vx, "video/");
+            if (vt < 0) throw new IOException("ما لقيت صورة");
+            vx.selectTrack(vt);
+            mx = new android.media.MediaMuxer(outPath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int mv = mx.addTrack(vx.getTrackFormat(vt)), ma = mx.addTrack(encOut);
+            mx.start();
+            long off = Math.min(Math.max(0, vx.getSampleTime()), Math.max(0, firstA));
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
+            android.media.MediaCodec.BufferInfo vi = new android.media.MediaCodec.BufferInfo(), ai = new android.media.MediaCodec.BufferInfo();
+            long aT = Long.MAX_VALUE; int aSz = 0; byte[] ab = new byte[1 << 16];
+            try { aT = fr.readLong(); aSz = fr.readInt(); if (ab.length < aSz) ab = new byte[aSz]; fr.readFully(ab, 0, aSz); } catch (EOFException e) { aT = Long.MAX_VALUE; }
+            boolean vDone = false;
+            while (!vDone || aT != Long.MAX_VALUE) {
+                long vT = vDone ? Long.MAX_VALUE : vx.getSampleTime();
+                if (!vDone && vT < 0) { vDone = true; continue; }
+                if (!vDone && vT <= aT) {
+                    int sz = vx.readSampleData(buf, 0);
+                    if (sz < 0) { vDone = true; continue; }
+                    vi.set(0, sz, Math.max(0, vT - off), (vx.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                    mx.writeSampleData(mv, buf, vi);
+                    vx.advance();
+                } else {
+                    ai.set(0, aSz, Math.max(0, aT - off), 0);
+                    mx.writeSampleData(ma, java.nio.ByteBuffer.wrap(ab, 0, aSz), ai);
+                    try { aT = fr.readLong(); aSz = fr.readInt(); if (ab.length < aSz) ab = new byte[aSz]; fr.readFully(ab, 0, aSz); } catch (EOFException e) { aT = Long.MAX_VALUE; }
+                }
+            }
+            mx.stop();
+        } finally {
+            try { if (mx != null) mx.release(); } catch (Exception ignored) {}
+            vx.release(); fr.close(); tmp.delete();
+        }
+    }
+
+    /** Pulls encoded AAC out of the encoder into the frames file. 1 = format known, 2 = end, 0 = nothing more now. */
+    static int drain(android.media.MediaCodec enc, android.media.MediaCodec.BufferInfo eb, DataOutputStream frames, long firstA) throws IOException {
+        int res = 0;
+        while (true) {
+            int o = enc.dequeueOutputBuffer(eb, 0);
+            if (o == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { res = 1; continue; }
+            if (o < 0) return res;
+            boolean end = (eb.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            if ((eb.flags & android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && eb.size > 0) {
+                java.nio.ByteBuffer ob = enc.getOutputBuffer(o);
+                byte[] b = new byte[eb.size];
+                ob.position(eb.offset); ob.get(b);
+                frames.writeLong(eb.presentationTimeUs); frames.writeInt(b.length); frames.write(b);
+            }
+            enc.releaseOutputBuffer(o, false);
+            if (end) return 2;
+        }
+    }
+
     /** A saved .ts → .mp4 next to it (same name). Returns the new file; the .ts is deleted only if it worked. */
     public static File tsToMp4(File ts) throws Exception {
         String n = ts.getName(), ln = n.toLowerCase(Locale.ROOT);
-        if (!ln.endsWith(".ts")) {   // an .mp4/.mkv whose sound doesn't come out: rebuild it through a temp file, same name
+        if (!ln.endsWith(".ts")) {   // an .mp4/.mkv whose sound doesn't come out: new stereo AAC sound, same name
             File tmp = new File(ts.getParentFile(), ".fix-" + System.currentTimeMillis() + ".mp4");
-            try { mux(ts, ts, null, tmp.getPath()); } catch (Exception e) { tmp.delete(); throw e; }
+            try { stereo(ts, tmp.getPath()); } catch (Exception e) { tmp.delete(); throw e; }
             if (tmp.length() < ts.length() / 3) { tmp.delete(); throw new IOException("التحويل ما كمل"); }
             File dest = new File(ts.getParentFile(), (ln.lastIndexOf('.') > 0 ? n.substring(0, n.lastIndexOf('.')) : n) + ".mp4");
             tmp.setLastModified(ts.lastModified());

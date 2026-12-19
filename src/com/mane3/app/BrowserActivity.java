@@ -2369,7 +2369,11 @@ public class BrowserActivity extends Activity {
                 android.media.MediaFormat mf = ex.getTrackFormat(i);
                 String mm = mf.getString(android.media.MediaFormat.KEY_MIME);
                 m.append("• ").append(mm);
-                if (mm != null && mm.startsWith("audio/")) m.append(Why.canPlay(mf) ? " ✅ يشتغل" : " ❌ ما يشتغل بتلفونك");
+                if (mm != null && mm.startsWith("audio/")) {
+                    if (mf.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT)) m.append(" • ").append(mf.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)).append(" قنوات");
+                    if (mf.containsKey(android.media.MediaFormat.KEY_SAMPLE_RATE)) m.append(" • ").append(mf.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)).append("Hz");
+                    m.append(Why.canPlay(mf) ? " ✅ يشتغل" : " ❌ ما يشتغل بتلفونك");
+                }
                 m.append("\n");
             }
         } catch (Exception e) { m.append("ما قدرت أقراه\n"); }
