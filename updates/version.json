@@ -1,6 +1,6 @@
 {
-  "versionCode": 90,
-  "versionName": "12.4",
-  "notes": "🔧 تصليح الصوت المكسّر: بعض الملفات حاطة كذا قطعة صوت ملزّقة ببعض، الحين مانع يفصلها صح فيطلع الصوت نظيف.",
+  "versionCode": 91,
+  "versionName": "12.5",
+  "notes": "🔧 تصليح «الصوت متأخر عن الصورة» في الملفات اللي ينصلّح صوتها: صار توقيت الصوت محسوب صح من أوله لآخره.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

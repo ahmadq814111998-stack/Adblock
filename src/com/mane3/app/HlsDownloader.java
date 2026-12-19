@@ -290,7 +290,7 @@ public class HlsDownloader {
                             : new android.media.MediaMuxer(path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             android.media.MediaFormat aFmt = ae != null ? ae.getTrackFormat(at) : null;
             boolean adts = false;
-            long aDur = 23220;
+            long aRate = 44100, aStart = -1, aCount = 0;
             if (ae != null && "audio/mp4a-latm".equals(aFmt.getString(android.media.MediaFormat.KEY_MIME))) {
                 java.nio.ByteBuffer pb = java.nio.ByteBuffer.allocate(1 << 16);
                 int pn = ae.readSampleData(pb, 0);
@@ -298,7 +298,7 @@ public class HlsDownloader {
                     adts = true; aFmt.setByteBuffer("csd-0", csdFromAdts(pb));
                     int[] rates = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
                     int fi = (pb.get(2) & 0x3c) >> 2;
-                    if (fi < rates.length) aDur = 1024L * 1000000L / rates[fi];
+                    if (fi < rates.length) aRate = rates[fi];
                 }
             }
             int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = ae != null ? mx.addTrack(aFmt) : -1;
@@ -328,18 +328,21 @@ public class HlsDownloader {
                 if (useV) vOut = o; else aOut = o;
                 if (!useV && adts && sz >= 7 && (buf.get(0) & 0xff) == 0xff && (buf.get(1) & 0xf0) == 0xf0) {
                     // one MP4 sample may hold several ADTS frames: write each frame on its own, headers removed
-                    int p = 0, j = 0;
+                    // AAC frames are always 1024 samples: time them by count from the first one, not by the
+                    // container's sample times (those drift when a sample holds several frames → sound runs late)
+                    if (aStart < 0) aStart = o;
+                    int p = 0;
                     while (p + 7 <= sz && (buf.get(p) & 0xff) == 0xff && (buf.get(p + 1) & 0xf0) == 0xf0) {
                         int hl = (buf.get(p + 1) & 1) == 0 ? 9 : 7;
                         int fl = ((buf.get(p + 3) & 0x03) << 11) | ((buf.get(p + 4) & 0xff) << 3) | ((buf.get(p + 5) & 0xe0) >> 5);
                         if (fl <= hl || p + fl > sz) break;
-                        long fo = o + j * aDur;
+                        long fo = aStart + aCount * 1024L * 1000000L / aRate;
                         bi.set(p + hl, fl - hl, fo, 0);
                         buf.position(0); buf.limit(sz);
                         mx.writeSampleData(ma, buf, bi);
-                        p += fl; j++;
+                        p += fl; aCount++;
+                        aOut = fo;
                     }
-                    if (j > 1) { prevO[1] = o + (j - 1) * aDur; lastOut[1] = Math.max(lastOut[1], prevO[1]); aOut = prevO[1]; }
                     ex.advance();
                     continue;
                 }
