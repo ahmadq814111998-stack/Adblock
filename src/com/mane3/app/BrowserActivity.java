@@ -1878,9 +1878,13 @@ public class BrowserActivity extends Activity {
     void savedActions(final Object[] f) {
         final String n = (String) f[0];
         new AlertDialog.Builder(this).setTitle(n)
-            .setItems(new String[]{"▶️ شغّل", "📤 شارك", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            .setItems(new String[]{"▶️ شغّل هني بمانع", "📤 شارك", "🗑️ احذف", "↗️ افتح ببرنامج ثاني"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 Uri u = (Uri) f[1];
                 if (w == 0) {
+                    if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { playLocal(u, n); return; }
+                    w = 3;
+                }
+                if (w == 3) {
                     try {
                         if (f[5] != null && Build.VERSION.SDK_INT >= 24) android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
                         startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, mimeOf(n)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
@@ -1907,6 +1911,46 @@ public class BrowserActivity extends Activity {
                         .setNegativeButton("لا", null).show();
                 }
             }}).show();
+    }
+
+    /** Built-in player for saved files (some phones have no video app, only casters). */
+    void playLocal(final Uri u, String name) {
+        final android.app.Dialog dg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final FrameLayout box = new FrameLayout(this);
+        box.setBackgroundColor(Color.BLACK);
+        final android.widget.VideoView vv = new android.widget.VideoView(this);
+        box.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        TextView x = new TextView(this);
+        x.setText("✕"); x.setTextColor(Color.WHITE); x.setTextSize(22); x.setPadding(px(16), px(10), px(16), px(10));
+        box.addView(x, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT));
+        final MediaController mc = new MediaController(this);
+        mc.setAnchorView(vv);
+        vv.setMediaController(mc);
+        final int oldOr = getRequestedOrientation();
+        final String key = "lp:" + name;
+        vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() { public void onPrepared(android.media.MediaPlayer mp) {
+            if (mp.getVideoWidth() > mp.getVideoHeight()) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            int at = getSharedPreferences("b", 0).getInt(key, 0);
+            if (at > 5000 && at < mp.getDuration() - 10000) { vv.seekTo(at); toast("▶ كمّلت من " + tfmt(at / 1000.0)); }
+            vv.start(); mc.show(3000);
+        }});
+        vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { public void onCompletion(android.media.MediaPlayer mp) {
+            getSharedPreferences("b", 0).edit().remove(key).apply(); dg.dismiss();
+        }});
+        vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() { public boolean onError(android.media.MediaPlayer mp, int a, int b) {
+            dg.dismiss(); msg("▶️ ما اشتغل", "التلفون ما يقدر يشغّل هالملف.\n\nنزّل برنامج VLC من المتجر وافتحه من «↗️ افتح ببرنامج ثاني»."); return true;
+        }});
+        x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); } });
+        box.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (mc.isShowing()) mc.hide(); else mc.show(3000); } });
+        dg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) {
+            try { int p = vv.getCurrentPosition(); if (vv.isPlaying() || p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply(); } catch (Exception e) { }
+            try { vv.stopPlayback(); } catch (Exception e) { }
+            setRequestedOrientation(oldOr);
+        }});
+        dg.setContentView(box);
+        if (dg.getWindow() != null) dg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        dg.show();
+        vv.setVideoURI(u);
     }
 
     /** Opens Download/Mane3 in the phone's file manager; falls back to the Downloads app. */
