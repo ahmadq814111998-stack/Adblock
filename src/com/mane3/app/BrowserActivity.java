@@ -1844,6 +1844,8 @@ public class BrowserActivity extends Activity {
 
     /** 📂 فيديوهاتي: everything saved in Download/Mane3 (DownloadManager + HLS/MediaStore + old files). Series folders first. */
     void openDownloads() {
+        int tid = tidyDownloads();
+        if (tid > 0) toast("🧹 رتّبت " + tid + " حلقة بمجلدات");
         final List<Object[]> all = savedFiles();
         final List<Object[]> l = new ArrayList<>();
         final List<String> folders = new ArrayList<>();
@@ -2150,6 +2152,8 @@ public class BrowserActivity extends Activity {
     void openVault() { vaultGate(new Runnable() { public void run() { vaultList(); } }); }
 
     void vaultList() {
+        int tid = tidyVault();
+        if (tid > 0) toast("🧹 رتّبت " + tid + " حلقة بمجلدات");
         final boolean dl = vaultDl();
         final List<File> dirs = new ArrayList<>(), files = new ArrayList<>();
         File[] top = vaultDir().listFiles();
@@ -2448,12 +2452,80 @@ public class BrowserActivity extends Activity {
 
     /** "Ted Lasso الموسم الاول" from "مسلسل Ted Lasso الموسم الاول الحلقة 6 مترجمة - توب سينما". */
     String seriesName(String t) {
+        String r = seriesOf(t);
+        return r.isEmpty() ? "حلقات " + pageHost : r;
+    }
+
+    static String seriesOf(String t) {
         if (t == null) t = "";
         t = t.split(" [-|–] ")[0];
         t = t.replaceAll("(?i)(الحلقة|حلقة|episode|ep\\.?)\\s*[0-9٠-٩]+.*$", "").replaceAll("^\\s*(مسلسل|انمي|برنامج)\\s+", "")
              .replaceAll("مترجم[ةه]?|مدبلج[ةه]?|اون لاين|كامل[ةه]?", "").replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
         if (t.length() > 60) t = t.substring(0, 60).trim();
-        return t.isEmpty() ? "حلقات " + pageHost : t;
+        return t;
+    }
+
+    /** Old messy episode file → {series folder, "NN - series الحلقة N.ext"}; null if it isn't an episode or is already tidy.
+     *  The LAST «الحلقة N» wins (older versions appended the right number after a wrong page title). */
+    static String[] tidyName(String name) {
+        if (name == null || name.matches("^\\d{2,3} - .*")) return null;
+        int dot = name.lastIndexOf('.');
+        String ext = dot > 0 ? name.substring(dot) : "", base = dot > 0 ? name.substring(0, dot) : name;
+        base = base.replaceAll("-\\d{3,6}$", "").trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)(الحلقة|حلقة|episode|ep\\.?)\\s*([0-9]+)").matcher(base);
+        int first = -1; String n = null;
+        while (m.find()) { if (first < 0) first = m.start(); n = m.group(2); }
+        if (n == null) return null;
+        String series = seriesOf(base.substring(0, first));
+        if (series.isEmpty()) return null;
+        n = String.valueOf(Integer.parseInt(n));
+        return new String[]{series, pad(n, 0) + " - " + series + " الحلقة " + n + ext};
+    }
+
+    /** Puts loose old episodes of the vault into series folders, numbered. Returns how many moved. */
+    int tidyVault() {
+        int c = 0;
+        File[] top = vaultDir().listFiles();
+        if (top == null) return 0;
+        for (File f : top) {
+            if (!f.isFile()) continue;
+            String[] t = tidyName(f.getName());
+            if (t == null) continue;
+            File d = FastDownloader.vaultDir(this, t[0]);
+            File to = FastDownloader.unique(d, t[1]);
+            if (f.renameTo(to)) c++;
+        }
+        return c;
+    }
+
+    /** Same for 📂 فيديوهاتي (own MediaStore rows: rename + move by updating them; old phones: files). */
+    int tidyDownloads() {
+        int c = 0;
+        for (Object[] f : savedFiles()) {
+            if (!((String) f[6]).isEmpty()) continue;
+            String[] t = tidyName((String) f[0]);
+            if (t == null) continue;
+            try {
+                if (f[5] != null) {
+                    File to = FastDownloader.unique(FastDownloader.pubDir(t[0]), t[1]);
+                    if (((File) f[5]).renameTo(to)) { c++; sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(to))); }
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    Uri u = (Uri) f[1];
+                    if (!"media".equals(u.getAuthority())) {   // a DownloadManager link: find its MediaStore row by name
+                        android.database.Cursor q = getContentResolver().query(Uri.parse("content://media/external/downloads"), new String[]{"_id"},
+                            "_display_name=? AND relative_path LIKE ?", new String[]{(String) f[0], "Download/Mane3%"}, null);
+                        if (q == null) continue;
+                        u = q.moveToFirst() ? android.content.ContentUris.withAppendedId(Uri.parse("content://media/external/downloads"), q.getLong(0)) : null;
+                        q.close();
+                        if (u == null) continue;
+                    }
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put("_display_name", t[1]); v.put("relative_path", FastDownloader.rel(t[0]) + "/");
+                    if (getContentResolver().update(u, v, null, null) > 0) c++;
+                }
+            } catch (Exception ignored) {}
+        }
+        return c;
     }
 
     static String pad(String n, int total) {
