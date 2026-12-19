@@ -4097,6 +4097,7 @@ public class BrowserActivity extends Activity {
             "🖼️ نافذة صغيرة تلقائية لما تطلع: " + (pipOn() ? "شغّالة ✅" : "طافية"),
             isStealth() ? "🛡️ رجّع المنع العادي لهالموقع" : "🥷 الوضع الخفي لهالموقع (إذا قال طفّ المانع)",
             "🔞 اسمح بأفلام ومحتوى +18: " + (Adult.on(this) ? "شغّال ✅" : "طافي"),
+            "🔐 اطلب البصمة لما أفتح المتصفح: " + (getSharedPreferences("b", 0).getBoolean("lock", false) ? "شغّال ✅" : "طافي"),
             "🙈 فلتر المحتوى (الرقص وغيره)",
             "🔄 تحديث", "📤 شارك الرابط", "🔗 انسخ الرابط",
             desktop ? "📱 وضع الجوال" : "🖥️ وضع الكمبيوتر",
@@ -4111,6 +4112,17 @@ public class BrowserActivity extends Activity {
     void menuDo(String it) {
             final String cur = web.getUrl() == null ? "" : web.getUrl();
             android.content.SharedPreferences bp = getSharedPreferences("b", 0);
+            if (it.startsWith("🔐")) {
+                final boolean on = !getSharedPreferences("b", 0).getBoolean("lock", false);
+                Runnable go = new Runnable() { public void run() {
+                    getSharedPreferences("b", 0).edit().putBoolean("lock", on).apply();
+                    toast(on ? "🔐 المتصفح يطلب البصمة لما تفتحه" : "🔓 المتصفح ينفتح على طول • الخزنة تظل مقفولة");
+                }};
+                if (on && !PinLock.has(this)) vaultGate(go);           // make a PIN first
+                else if (!on && PinLock.has(this)) PinLock.ask(this, "شيل قفل المتصفح", go, true);   // only he can switch it off
+                else go.run();
+                return;
+            }
             if (it.startsWith("🔞")) {
                 boolean on = !Adult.on(this);
                 Adult.set(this, on);
@@ -4211,7 +4223,7 @@ public class BrowserActivity extends Activity {
         {"🎬 الفيديو", "👆👆", "👉", "▶️ الحلقة", "🎬 قفز", "⏭️ تخطّي", "⏲️", "🎧", "🖼️ نافذة صغيرة تلقائية", "🚫 اخفي", "🎬 شغّل فيديوهاتي"},
         {"📥 التحميل", "⚡"},
         {"🎨 الشكل", "🌙", "🖼️ توفير", "🔠", "📱", "🖥️"},
-        {"🛡️ الخصوصية والمواقع", "🔞", "🧹 امسح السجل", "🥷", "🛡️ رجّع", "🙈", "🧩", "🔎"}};
+        {"🛡️ الخصوصية والمواقع", "🔐", "🔞", "🧹 امسح السجل", "🥷", "🛡️ رجّع", "🙈", "🧩", "🔎"}};
 
     static String quickKey(String it) { for (String[] q : QUICK) if (it.startsWith(q[0])) return q[0]; return null; }
 
