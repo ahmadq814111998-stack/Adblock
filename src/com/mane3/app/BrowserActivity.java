@@ -1890,13 +1890,16 @@ public class BrowserActivity extends Activity {
         for (Object[] f : savedFiles()) if (folder.equals(f[6])) l.add(f);
         Collections.sort(l, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return natural((String) a[0], (String) b[0]); } });
         if (l.isEmpty()) { openDownloads(); return; }
-        String[] items = new String[l.size() + 1];
+        String[] items = new String[l.size() + 2];
         items[0] = "▶️ شغّلها كلها بالترتيب";
-        for (int k = 0; k < l.size(); k++) items[k + 1] = fileRow(l.get(k));
+        items[1] = "🔒 خبّ المسلسل كله بالخزنة";
+        for (int k = 0; k < l.size(); k++) items[k + 2] = fileRow(l.get(k));
         final int left = epLeft(folder);
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("📚 " + folder + " (" + l.size() + ")")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                if (w == 0) playList(l, 0); else savedActions(l.get(w - 1), l, w - 1);
+                if (w == 0) playList(l, 0);
+                else if (w == 1) vaultGate(new Runnable() { public void run() { moveManyIn(l); } });
+                else savedActions(l.get(w - 2), l, w - 2);
             }})
             .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openDownloads(); }});
         if (left > 0) b.setPositiveButton("📥 كمّل الباقي (" + left + ")", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ epResume(true); }});
@@ -2109,8 +2112,8 @@ public class BrowserActivity extends Activity {
     /** Needs a PIN; makes one first (with fingerprint option) if there's none. Skips the ask for 90s after an unlock. */
     void vaultGate(final Runnable ok) {
         if (PinLock.has(this)) {
-            if (System.currentTimeMillis() < PinLock.unlockedUntil) { ok.run(); return; }
-            PinLock.ask(this, "الخزنة", ok);
+            if (System.currentTimeMillis() < PinLock.unlockedUntil - 60000) { ok.run(); return; }   // just unlocked (30s)
+            PinLock.ask(this, "افتح الخزنة", ok, true);
             return;
         }
         LinearLayout box = new LinearLayout(this);
@@ -2147,12 +2150,21 @@ public class BrowserActivity extends Activity {
     void openVault() { vaultGate(new Runnable() { public void run() { vaultList(); } }); }
 
     void vaultList() {
-        final File[] fs = vaultFiles();
         final boolean dl = vaultDl();
-        String[] items = new String[fs.length + 1];
+        final List<File> dirs = new ArrayList<>(), files = new ArrayList<>();
+        File[] top = vaultDir().listFiles();
+        if (top != null) for (File f : top) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) { File[] in = f.listFiles(); if (in != null && in.length > 0) dirs.add(f); else f.delete(); }
+            else files.add(f);
+        }
+        Collections.sort(dirs, new Comparator<File>() { public int compare(File a, File b) { return a.getName().compareToIgnoreCase(b.getName()); } });
+        Collections.sort(files, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
+        final int head = 1 + dirs.size();
+        String[] items = new String[head + files.size()];
         items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
-        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
-        for (int k = 0; k < fs.length; k++) items[k + 1] = "🎬  " + fs[k].getName() + "\n      " + mb(fs[k].length()) + "  •  " + df.format(new Date(fs[k].lastModified()));
+        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[1 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")"; }
+        for (int k = 0; k < files.size(); k++) items[head + k] = vaultRow(files.get(k));
         if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
             getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
             new AlertDialog.Builder(this).setTitle("🔒 الخزنة")
@@ -2160,24 +2172,64 @@ public class BrowserActivity extends Activity {
                 .setPositiveButton("فهمت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }}).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("🔒 الخزنة (" + fs.length + ")")
+        new AlertDialog.Builder(this).setTitle("🔒 الخزنة (" + vaultFiles().length + ")")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) {
                     getSharedPreferences("b", 0).edit().putBoolean("dl_vault", !dl).apply();
                     toast(!dl ? "📥 أي تحميل جديد يروح للخزنة 🔒" : "📥 التحميل يرجع للتنزيلات ← Mane3");
                     vaultList();
-                } else vaultActions(fs[w - 1]);
+                } else if (w < head) vaultSeries(dirs.get(w - 1));
+                else vaultActions(files.get(w - head), null, 0);
             }})
             .setNegativeButton("سكّر", null).show();
     }
 
-    void vaultActions(final File f) {
+    String vaultRow(File f) {
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
+        return "🎬  " + f.getName() + "\n      " + mb(f.length()) + "  •  " + df.format(new Date(f.lastModified()));
+    }
+
+    /** A series in the vault, first episode to last. */
+    void vaultSeries(final File dir) {
+        final List<File> l = new ArrayList<>();
+        File[] in = dir.listFiles();
+        if (in != null) for (File f : in) if (f.isFile() && !f.getName().startsWith(".")) l.add(f);
+        if (l.isEmpty()) { dir.delete(); vaultList(); return; }
+        Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
+        String[] items = new String[l.size() + 2];
+        items[0] = "▶️ شغّلها كلها بالترتيب";
+        items[1] = "🔓 طلّع المسلسل كله للتنزيلات";
+        for (int k = 0; k < l.size(); k++) items[k + 2] = vaultRow(l.get(k));
+        new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")")
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) playFiles(l, 0);
+                else if (w == 1) moveManyOut(l);
+                else vaultActions(l.get(w - 2), l, w - 2);
+            }})
+            .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
+            .show();
+    }
+
+    void playFiles(final List<File> l, final int i) {
+        if (i >= l.size()) return;
+        File f = l.get(i);
+        Runnable next = i + 1 < l.size() ? new Runnable() { public void run() { toast("⏭️ " + l.get(i + 1).getName()); playFiles(l, i + 1); } } : null;
+        playLocal(Uri.fromFile(f), f.getName(), next);
+    }
+
+    /** Back to the list the file was in. */
+    void vaultBack(File f) {
+        File p = f.getParentFile();
+        if (p != null && !p.equals(vaultDir())) vaultSeries(p); else vaultList();
+    }
+
+    void vaultActions(final File f, final List<File> list, final int idx) {
         new AlertDialog.Builder(this).setTitle(f.getName())
             .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) {
-                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) playLocal(Uri.fromFile(f), f.getName(), null);
+                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) { if (list != null) playFiles(list, idx); else playLocal(Uri.fromFile(f), f.getName(), null); }
                     else toast("هذا مو فيديو");
-                } else if (w == 1) moveOutOfVault(f);
+                } else if (w == 1) moveManyOut(Collections.singletonList(f));
                 else if (w == 2) {
                     final EditText e = new EditText(BrowserActivity.this);
                     String n = f.getName(); int dot = n.lastIndexOf('.');
@@ -2189,12 +2241,12 @@ public class BrowserActivity extends Activity {
                             if (nn.isEmpty()) return;
                             File t = new File(f.getParentFile(), nn + ext);
                             toast(!t.exists() && f.renameTo(t) ? "✏️ تغيّر" : "ما قدرت");
-                            vaultList();
+                            vaultBack(t);
                         }}).setNegativeButton("إلغاء", null).show();
                 } else {
                     new AlertDialog.Builder(BrowserActivity.this).setTitle("🗑️ تحذفه؟").setMessage(f.getName() + "\n\nينحذف نهائياً.")
                         .setPositiveButton("احذف", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
-                            toast(f.delete() ? "🗑️ انحذف" : "ما قدرت أحذفه"); vaultList();
+                            toast(f.delete() ? "🗑️ انحذف" : "ما قدرت أحذفه"); vaultBack(f);
                         }}).setNegativeButton("لا", null).show();
                 }
             }}).show();
@@ -2205,56 +2257,70 @@ public class BrowserActivity extends Activity {
         finally { try { in.close(); } catch (Exception e) { } out.close(); }
     }
 
-    void moveToVault(final Object[] f) {
-        final String n = (String) f[0];
-        toast("⏳ أنقله للخزنة…");
+    void moveToVault(Object[] f) { moveManyIn(Collections.singletonList(f)); }
+
+    /** Into the vault, keeping the series folder. Copies, then removes the original. */
+    void moveManyIn(final List<Object[]> l) {
+        toast("⏳ أنقل " + (l.size() > 1 ? l.size() + " ملف " : "") + "للخزنة…");
         new Thread(new Runnable() { public void run() {
-            String res;
-            File t = new File(vaultDir(), n);
-            if (t.exists()) t = new File(vaultDir(), System.currentTimeMillis() % 100000 + "-" + n);
-            try {
-                pipe(getContentResolver().openInputStream((Uri) f[1]), new java.io.FileOutputStream(t));
-                boolean gone = false;
+            int ok = 0, kept = 0; String err = null; String folder = "";
+            for (Object[] f : l) {
+                String n = (String) f[0]; folder = f.length > 6 ? (String) f[6] : "";
+                File dir = FastDownloader.vaultDir(BrowserActivity.this, folder);
+                File t = FastDownloader.unique(dir, n);
                 try {
-                    long id = (Long) f[4];
-                    if (id >= 0) gone = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(id) > 0;
-                    else if (f[5] != null) gone = ((File) f[5]).delete();
-                    else gone = getContentResolver().delete((Uri) f[1], null, null) > 0;
-                } catch (Exception e) { }
-                res = gone ? "🔒 انخبى بالخزنة" : "🔒 انحفظ بالخزنة • احذف الأصلي من «الملفات»";
-            } catch (Exception e) { t.delete(); res = "ما قدرت أنقله: " + e.getMessage(); }
-            final String m = res;
-            runOnUiThread(new Runnable() { public void run() { toast(m); vaultList(); } });
+                    pipe(getContentResolver().openInputStream((Uri) f[1]), new java.io.FileOutputStream(t));
+                    boolean gone = false;
+                    try {
+                        long id = (Long) f[4];
+                        if (id >= 0) gone = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(id) > 0;
+                        else if (f[5] != null) gone = ((File) f[5]).delete();
+                        else gone = getContentResolver().delete((Uri) f[1], null, null) > 0;
+                    } catch (Exception e) { }
+                    ok++; if (!gone) kept++;
+                } catch (Exception e) { t.delete(); err = e.getMessage(); }
+            }
+            final String m = (ok > 0 ? "🔒 انخبى بالخزنة" + (ok > 1 ? " (" + ok + ")" : "") : "ما قدرت أنقله" + (err != null ? ": " + err : ""))
+                + (kept > 0 ? " • احذف الأصلي من «الملفات»" : "");
+            final String fo = folder;
+            runOnUiThread(new Runnable() { public void run() {
+                toast(m);
+                File d = new File(vaultDir(), fo);
+                if (!fo.isEmpty() && d.isDirectory()) vaultSeries(d); else vaultList();
+            } });
         }}).start();
     }
 
-    void moveOutOfVault(final File f) {
-        toast("⏳ أطلّعه للتنزيلات…");
+    /** Out of the vault to Download/Mane3 (same series folder). */
+    void moveManyOut(final List<File> l) {
+        toast("⏳ أطلّع " + (l.size() > 1 ? l.size() + " ملف " : "") + "للتنزيلات…");
         new Thread(new Runnable() { public void run() {
-            String res;
-            try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    android.content.ContentValues v = new android.content.ContentValues();
-                    v.put("_display_name", f.getName()); v.put("mime_type", mimeOf(f.getName()));
-                    v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
-                    Uri u = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
-                    if (u == null) throw new java.io.IOException("ما قدرت أسوي الملف");
-                    try { pipe(new java.io.FileInputStream(f), getContentResolver().openOutputStream(u)); }
-                    catch (java.io.IOException e) { getContentResolver().delete(u, null, null); throw e; }
-                    v = new android.content.ContentValues(); v.put("is_pending", 0);
-                    getContentResolver().update(u, v, null, null);
-                } else {
-                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
-                    dir.mkdirs();
-                    File t = new File(dir, f.getName());
-                    pipe(new java.io.FileInputStream(f), new java.io.FileOutputStream(t));
-                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(t)));
-                }
-                f.delete();
-                res = "🔓 طلع للتنزيلات ← Mane3";
-            } catch (Exception e) { res = "ما قدرت: " + e.getMessage(); }
-            final String m = res;
-            runOnUiThread(new Runnable() { public void run() { toast(m); vaultList(); } });
+            int ok = 0; String err = null; File last = null;
+            for (File f : l) {
+                File p = f.getParentFile();
+                String folder = p != null && !p.equals(vaultDir()) ? p.getName() : "";
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        android.content.ContentValues v = new android.content.ContentValues();
+                        v.put("_display_name", f.getName()); v.put("mime_type", mimeOf(f.getName()));
+                        v.put("relative_path", FastDownloader.rel(folder)); v.put("is_pending", 1);
+                        Uri u = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
+                        if (u == null) throw new java.io.IOException("ما قدرت أسوي الملف");
+                        try { pipe(new java.io.FileInputStream(f), getContentResolver().openOutputStream(u)); }
+                        catch (java.io.IOException e) { getContentResolver().delete(u, null, null); throw e; }
+                        v = new android.content.ContentValues(); v.put("is_pending", 0);
+                        getContentResolver().update(u, v, null, null);
+                    } else {
+                        File t = FastDownloader.unique(FastDownloader.pubDir(folder), f.getName());
+                        pipe(new java.io.FileInputStream(f), new java.io.FileOutputStream(t));
+                        sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(t)));
+                    }
+                    f.delete(); ok++; last = f;
+                } catch (Exception e) { err = e.getMessage(); }
+            }
+            final String m = ok > 0 ? "🔓 طلع للتنزيلات ← Mane3" + (ok > 1 ? " (" + ok + ")" : "") : "ما قدرت: " + err;
+            final File lf = last != null ? last : (l.isEmpty() ? null : l.get(0));
+            runOnUiThread(new Runnable() { public void run() { toast(m); if (lf != null) vaultBack(lf); else vaultList(); } });
         }}).start();
     }
 

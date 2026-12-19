@@ -56,12 +56,16 @@ public class PinLock {
     }
 
     /** Native PIN prompt; runs ok right away when no PIN is set. */
-    public static void ask(final Activity a, final String why, final Runnable ok) {
+    public static void ask(final Activity a, final String why, final Runnable ok) { ask(a, why, ok, false); }
+
+    /** bio = offer the fingerprint even if «افتح بالبصمة» isn't switched on (the vault always does). */
+    public static void ask(final Activity a, final String why, final Runnable ok, boolean bio) {
         if (!has(a)) { ok.run(); return; }
-        if (bioOn(a) && android.os.Build.VERSION.SDK_INT >= 28 && bioAvailable(a)) {
+        if ((bio || bioOn(a)) && android.os.Build.VERSION.SDK_INT >= 28 && bioAvailable(a)) {
             try {
                 final android.hardware.biometrics.BiometricPrompt bp = new android.hardware.biometrics.BiometricPrompt.Builder(a)
                     .setTitle("🔒 " + why)
+                    .setSubtitle("حط إصبعك، أو اضغط «الرقم السري»")
                     .setNegativeButton("الرقم السري", a.getMainExecutor(), new DialogInterface.OnClickListener() {
                         public void onClick(DialogInterface d, int w) { askPin(a, why, ok); } })
                     .build();
