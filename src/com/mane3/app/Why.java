@@ -128,6 +128,16 @@ public class Why extends BroadcastReceiver {
         } catch (Exception e) { return true; }
     }
 
+    /** Tap on "download finished": VLC if he has it (and wants it), else whatever plays video. */
+    public static Intent viewIntent(Context c, Uri u, String mime) {
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            c.getPackageManager().getPackageInfo("org.videolan.vlc", 0);
+            if (c.getSharedPreferences("b", 0).getBoolean("vlcall", true)) i.setPackage("org.videolan.vlc");
+        } catch (Exception ignored) {}
+        return i;
+    }
+
     static boolean hasAnyAudio(android.media.MediaExtractor ex) {
         for (int i = 0; i < ex.getTrackCount(); i++) { String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME); if (m != null && m.startsWith("audio/")) return true; }
         return false;

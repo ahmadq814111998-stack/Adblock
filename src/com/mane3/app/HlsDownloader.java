@@ -341,10 +341,10 @@ public class HlsDownloader {
         } finally { pool.shutdownNow(); vTmp.delete(); aTmp.delete(); }
         if (uri != null) { ContentValues v = new ContentValues(); v.put("is_pending", 0); ctx.getContentResolver().update(uri, v, null, null); }
         Uri open = uri != null ? uri : Uri.fromFile(file);
-        Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(open, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent view = Why.viewIntent(ctx, file != null ? VaultProvider.uriFor(file) : uri, mime);
         nb.setOngoing(false).setProgress(0, 0, false).setSmallIcon(android.R.drawable.stat_sys_download_done)
           .setContentTitle("✅ خلص التحميل").setContentText(name).setAutoCancel(true);
-        if (uri != null) nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify(nid, nb.build());
         if (Why.checkSound(ctx, uri, file != null ? file.getPath() : null, name, !folder.isEmpty())) {   // series episode without sound
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);

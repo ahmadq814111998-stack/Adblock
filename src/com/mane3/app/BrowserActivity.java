@@ -2307,9 +2307,12 @@ public class BrowserActivity extends Activity {
     }
 
     /** ▶️: our player, unless the sound only plays in VLC — then VLC (or tell him to get it). */
+    boolean vlcAll() { return getSharedPreferences("b", 0).getBoolean("vlcall", true) && vlcHere(); }
+
     void smartPlay(final Uri u, final File f, final String name, final Runnable next) {
-        if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
         final Uri share = f != null ? VaultProvider.uriFor(f) : u;
+        if (vlcAll()) { openOther(share, name, true); return; }   // he wants everything in VLC
+        if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
         if (vlcHere()) { toast("🎬 صوت هالحلقة يشتغل بـVLC بس • أفتحها فيه"); openOther(share, name, true); return; }
         new AlertDialog.Builder(this).setTitle("🔇 صوتها ما يشتغل هني")
             .setMessage("صوت هالفيديو نوعه (AC-3) ما يشتغل بمشغّل تلفونك.\nنزّل VLC من المتجر وينفتح فيه بصوت.")
@@ -3176,6 +3179,7 @@ public class BrowserActivity extends Activity {
             "⧉ التبويبات",
             "🕶️ تبويب خفي",
             "📂 فيديوهاتي (التحميلات)",
+            vlcHere() ? "🎬 شغّل فيديوهاتي بـVLC: " + (getSharedPreferences("b", 0).getBoolean("vlcall", true) ? "شغّال ✅" : "طافي (مشغّل مانع)") : "",
             "🔒 الخزنة (فيديوهات مخفية)",
             "⚡ التحميل السريع (8 اتصالات): " + (getSharedPreferences("b", 0).getBoolean("fast", true) ? "شغّال ✅" : "طافي"),
             "🔍 ابحث في الصفحة",
@@ -3271,6 +3275,7 @@ public class BrowserActivity extends Activity {
             }
             else if (it.startsWith("🔠")) textSizeDialog();
             else if (it.startsWith("📂")) openDownloads();
+            else if (it.startsWith("🎬 شغّل فيديوهاتي بـVLC")) { boolean v = !getSharedPreferences("b", 0).getBoolean("vlcall", true); getSharedPreferences("b", 0).edit().putBoolean("vlcall", v).apply(); toast(v ? "🎬 فيديوهاتي تنفتح بـVLC" : "▶️ فيديوهاتي تنفتح بمشغّل مانع"); }
             else if (it.startsWith("🔒 الخزنة")) openVault();
             else if (it.startsWith("⚡ التحميل السريع")) { boolean f = !getSharedPreferences("b", 0).getBoolean("fast", true); getSharedPreferences("b", 0).edit().putBoolean("fast", f).apply(); toast(f ? "⚡ التحميل السريع شغّال" : "التحميل العادي"); }
             else if (it.startsWith("🌍")) { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)), "افتح في…")); } catch (Exception ignored) {} }
