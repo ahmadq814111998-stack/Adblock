@@ -3504,8 +3504,14 @@ public class BrowserActivity extends Activity {
             desktop ? "📱 وضع الجوال" : "🖥️ وضع الكمبيوتر",
             "🔠 حجم الخط", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🧹 امسح الكوكيز والكاش"));
         items.removeAll(Collections.singleton(""));
-        new AlertDialog.Builder(BrowserActivity.this).setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
-            String it = items.get(w);
+        menuSheet(items, menuSettingsNext);
+        menuSettingsNext = false;
+    }
+
+    boolean menuSettingsNext;
+
+    void menuDo(String it) {
+            final String cur = web.getUrl() == null ? "" : web.getUrl();
             android.content.SharedPreferences bp = getSharedPreferences("b", 0);
             if (it.startsWith("⭐ أضف") || it.startsWith("☆")) toggleBookmark();
             else if (it.startsWith("⭐ المفضلة")) bookmarksDialog(false);
@@ -3518,7 +3524,7 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("⏲️")) sleepDialog();
             else if (it.startsWith("⏭️ تخطّي")) introDialog();
             else if (it.startsWith("🚫 اخفي")) { boolean on = !bp.getBoolean("nosh", false); bp.edit().putBoolean("nosh", on).apply(); toast(on ? "🚫 انخفت الشورتس والريلز" : "رجعت الشورتس والريلز"); for (Tab t : tabs) if (t.view != null) t.view.reload(); }
-            else if (it.startsWith("🎬")) { boolean on = !bp.getBoolean("sb", true); bp.edit().putBoolean("sb", on).apply(); toast(on ? "🎬 بيقفز فقرات الإعلان اللي يقولها اليوتيوبر" : "انطفى قفز إعلانات اليوتيوبرز");
+            else if (it.startsWith("🎬 قفز")) { boolean on = !bp.getBoolean("sb", true); bp.edit().putBoolean("sb", on).apply(); toast(on ? "🎬 بيقفز فقرات الإعلان اللي يقولها اليوتيوبر" : "انطفى قفز إعلانات اليوتيوبرز");
                 for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__sb=" + on, null); }
             else if (it.startsWith("👆👆")) { boolean on = !bp.getBoolean("dtap", true); bp.edit().putBoolean("dtap", on).apply(); toast(on ? "👆👆 الضغطتين شغّالة" : "انطفت الضغطتين");
                 for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__dtap=" + on + ";window.__cmd&&__cmd('dtap'," + on + ")", null); }
@@ -3578,7 +3584,167 @@ public class BrowserActivity extends Activity {
                 WebStorage.getInstance().deleteAllData();
                 toast("انمسح");
             }
-        }}).show();
+    }
+
+    // ---------- ⋮ as a tidy bottom sheet: quick buttons + page actions; switches live in ⚙️ إعدادات المتصفح ----------
+    static final String[][] QUICK = {
+        {"⭐ أضف", "⭐", "أضف للمفضلة"}, {"☆", "☆", "شيل مفضلة"}, {"⭐ المفضلة", "📑", "المفضلة"}, {"🕘", "🕘", "السجل"},
+        {"⧉", "⧉", "التبويبات"}, {"🕶️", "🕶️", "تبويب خفي"}, {"📂", "📂", "فيديوهاتي"}, {"🔒 الخزنة", "🔒", "الخزنة"},
+        {"📚 نزّل كل", "📚", "كل الحلقات"}, {"📚 تحميل الحلقات", "⏹️", "وقّف الحلقات"}, {"🔁 كمّل الحلقات", "🔁", "كمّل الحلقات"},
+        {"⏭️ الحلقة الجاية", "⏭️", "الحلقة الجاية"}, {"🔍", "🔍", "ابحث"}, {"🔄", "🔄", "تحديث"}, {"📤 شارك الرابط", "📤", "شارك"},
+        {"🔗", "🔗", "انسخ الرابط"}, {"🌐 ترجم", "🌐", "ترجم"}, {"📖", "📖", "قراءة"}, {"🖼️ نافذة صغيرة (", "🖼️", "نافذة صغيرة"},
+        {"🔊", "🔊", "اقرا بصوت"}, {"⏹️ وقّف القراءة", "⏹️", "وقّف القراءة"}};
+
+    static final String[][] SETTINGS = {
+        {"🎬 الفيديو", "👆👆", "👉", "▶️ الحلقة", "🎬 قفز", "⏭️ تخطّي", "⏲️", "🎧", "🖼️ نافذة صغيرة تلقائية", "🚫 اخفي", "🎬 شغّل فيديوهاتي"},
+        {"📥 التحميل", "⚡"},
+        {"🎨 الشكل", "🌙", "🖼️ توفير", "🔠", "📱", "🖥️"},
+        {"🛡️ الخصوصية والمواقع", "🧹 امسح السجل", "🥷", "🛡️ رجّع", "🙈", "🧩", "🔎"}};
+
+    static String quickKey(String it) { for (String[] q : QUICK) if (it.startsWith(q[0])) return q[0]; return null; }
+
+    static int settingsGroup(String it) {
+        for (int g = 0; g < SETTINGS.length; g++) for (int k = 1; k < SETTINGS[g].length; k++) if (it.startsWith(SETTINGS[g][k])) return g;
+        return -1;
+    }
+
+    android.graphics.drawable.GradientDrawable round(int color, int r) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color); g.setCornerRadius(px(r)); return g;
+    }
+
+    TextView sheetHead(LinearLayout box, String t) {
+        TextView h = new TextView(this);
+        h.setText(t); h.setTextColor(Color.parseColor("#7DD3FC")); h.setTextSize(13); h.setTypeface(null, android.graphics.Typeface.BOLD);
+        h.setPadding(px(14), px(14), px(14), px(6));
+        box.addView(h);
+        return h;
+    }
+
+    /** One row: title + (for switches) a شغّال/طافي pill. */
+    void sheetRow(LinearLayout box, final String it, final android.app.Dialog dg, final boolean reopenSettings) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(px(14), px(12), px(14), px(12));
+        r.setBackground(round(Color.parseColor("#162236"), 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(px(10), px(3), px(10), px(3));
+        String title = it, state = null;
+        int i = it.lastIndexOf(": ");
+        if (i > 0 && (it.endsWith("✅") || it.contains("طافي") || it.contains("طافية"))) { title = it.substring(0, i); state = it.substring(i + 2); }
+        TextView t = new TextView(this);
+        t.setText(title); t.setTextColor(Color.WHITE); t.setTextSize(15);
+        r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        if (state != null) {
+            boolean on = state.contains("✅");
+            TextView pill = new TextView(this);
+            pill.setText(on ? "شغّال" : "طافي"); pill.setTextSize(12); pill.setTypeface(null, android.graphics.Typeface.BOLD);
+            pill.setTextColor(on ? Color.WHITE : Color.parseColor("#94A3B8"));
+            pill.setPadding(px(12), px(4), px(12), px(4));
+            pill.setBackground(round(Color.parseColor(on ? "#16A34A" : "#334155"), 20));
+            r.addView(pill);
+        }
+        final boolean toggle = state != null;
+        r.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            dg.dismiss();
+            menuDo(it);
+            if (toggle && reopenSettings) { menuSettingsNext = true; h.postDelayed(new Runnable() { public void run() { menuDialog(); } }, 250); }
+        }});
+        box.addView(r, lp);
+    }
+
+    android.app.Dialog sheetDialog(View content) {
+        final android.app.Dialog dg = new android.app.Dialog(this);
+        dg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(content);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Color.parseColor("#0E1729"));
+        float r = px(22); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        sv.setBackground(bg);
+        dg.setContentView(sv);
+        android.view.Window w = dg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.setGravity(Gravity.BOTTOM);
+            w.setLayout(-1, -2);
+            w.getAttributes().windowAnimations = android.R.style.Animation_InputMethod;
+        }
+        return dg;
+    }
+
+    void menuSheet(final List<String> items, boolean settings) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, px(8), 0, px(18));
+        final android.app.Dialog dg = sheetDialog(box);
+        TextView grip = new TextView(this);
+        grip.setBackground(round(Color.parseColor("#334155"), 3));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(px(42), px(5)); gl.gravity = Gravity.CENTER_HORIZONTAL; gl.setMargins(0, px(4), 0, px(8));
+        box.addView(grip, gl);
+        if (settings) {
+            TextView back = sheetHead(box, "→ رجوع");
+            back.setTextColor(Color.parseColor("#94A3B8"));
+            back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); menuDialog(); } });
+            TextView ttl = new TextView(this);
+            ttl.setText("⚙️ إعدادات المتصفح"); ttl.setTextColor(Color.WHITE); ttl.setTextSize(19); ttl.setTypeface(null, android.graphics.Typeface.BOLD);
+            ttl.setPadding(px(14), 0, px(14), px(4));
+            box.addView(ttl);
+            for (int g = 0; g < SETTINGS.length; g++) {
+                boolean head = false;
+                for (String it : items) if (settingsGroup(it) == g) {
+                    if (!head) { sheetHead(box, SETTINGS[g][0]); head = true; }
+                    sheetRow(box, it, dg, true);
+                }
+            }
+            dg.show();
+            return;
+        }
+        // title: the site
+        TextView site = new TextView(this);
+        site.setText(pageHost.isEmpty() ? "🛡️ متصفح مانع" : "🌐 " + pageHost);
+        site.setTextColor(Color.parseColor("#CBD5E1")); site.setTextSize(14); site.setGravity(Gravity.CENTER);
+        site.setPadding(px(14), 0, px(14), px(6));
+        box.addView(site);
+        // quick grid, 4 a row
+        List<String> quick = new ArrayList<>();
+        for (String it : items) if (quickKey(it) != null) quick.add(it);
+        LinearLayout row = null;
+        for (int k = 0; k < quick.size(); k++) {
+            if (k % 4 == 0) { row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(px(6), 0, px(6), 0); box.addView(row); }
+            final String it = quick.get(k);
+            String[] q = null; for (String[] x : QUICK) if (it.startsWith(x[0])) { q = x; break; }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
+            cell.setPadding(px(4), px(10), px(4), px(10));
+            cell.setBackground(round(Color.parseColor("#162236"), 14));
+            TextView ic = new TextView(this); ic.setText(q[1]); ic.setTextSize(22); ic.setGravity(Gravity.CENTER);
+            TextView lb = new TextView(this); lb.setText(q[2]); lb.setTextSize(11.5f); lb.setTextColor(Color.parseColor("#CBD5E1")); lb.setGravity(Gravity.CENTER); lb.setMaxLines(1);
+            cell.addView(ic); cell.addView(lb);
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1); cl.setMargins(px(4), px(4), px(4), px(4));
+            row.addView(cell, cl);
+            cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); menuDo(it); } });
+        }
+        if (row != null) for (int k = quick.size() % 4; k > 0 && k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        // settings entry
+        sheetHead(box, "⚙️ الإعدادات");
+        LinearLayout set = new LinearLayout(this);
+        set.setOrientation(LinearLayout.HORIZONTAL); set.setGravity(Gravity.CENTER_VERTICAL);
+        set.setPadding(px(14), px(14), px(14), px(14));
+        set.setBackground(round(Color.parseColor("#0C4A6E"), 12));
+        TextView st = new TextView(this); st.setText("⚙️ إعدادات المتصفح  (الفيديو، التحميل، الشكل، الخصوصية)"); st.setTextColor(Color.WHITE); st.setTextSize(15);
+        set.addView(st, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView ar = new TextView(this); ar.setText("‹"); ar.setTextColor(Color.parseColor("#7DD3FC")); ar.setTextSize(20); set.addView(ar);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2); sl.setMargins(px(10), px(3), px(10), px(3));
+        box.addView(set, sl);
+        set.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); menuSettingsNext = true; menuDialog(); } });
+        boolean head = false;
+        for (String it : items) if (quickKey(it) == null && settingsGroup(it) < 0 && !it.startsWith("🛡️ المانع") && !it.startsWith("📤 شارك مانع") && !it.startsWith("🧹 امسح الكوكيز")) {
+            if (!head) { sheetHead(box, "📄 هالصفحة"); head = true; }
+            sheetRow(box, it, dg, false);
+        }
+        sheetHead(box, "🛡️ مانع");
+        for (String it : items) if (it.startsWith("🛡️ المانع") || it.startsWith("📤 شارك مانع") || it.startsWith("🧹 امسح الكوكيز")) sheetRow(box, it, dg, false);
+        dg.show();
     }
 
     // ---------- 🎣 look-alike sites (fake KNET / bank / gov pages) ----------
