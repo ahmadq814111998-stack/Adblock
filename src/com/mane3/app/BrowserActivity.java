@@ -2172,6 +2172,95 @@ public class BrowserActivity extends Activity {
 
     void openVault() { vaultGate(new Runnable() { public void run() { if (!Sync.code(BrowserActivity.this).isEmpty()) syncNow(true); vaultList(); } }); }
 
+    // ---------- one look for the vault screens: header, round quick buttons, card rows with a line under ----------
+    interface SheetCb { void grid(int i); void row(int i); }
+
+    /** rows: {title, subtitle or null, "on"/"off"/null (pill), section header or null (starts a new section)} */
+    void sheet(String title, String sub, final Runnable back, String[][] grid, List<String[]> rows, final SheetCb cb) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, px(8), 0, px(18));
+        final android.app.Dialog dg = sheetDialog(box);
+        TextView grip = new TextView(this);
+        grip.setBackground(round(Color.parseColor("#334155"), 3));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(px(42), px(5)); gl.gravity = Gravity.CENTER_HORIZONTAL; gl.setMargins(0, px(4), 0, px(8));
+        box.addView(grip, gl);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(px(14), 0, px(14), px(4));
+        LinearLayout tt = new LinearLayout(this); tt.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this); t.setText(title); t.setTextColor(Color.WHITE); t.setTextSize(19); t.setTypeface(null, android.graphics.Typeface.BOLD);
+        tt.addView(t);
+        if (sub != null && !sub.isEmpty()) { TextView st = new TextView(this); st.setText(sub); st.setTextColor(Color.parseColor("#94A3B8")); st.setTextSize(13); tt.addView(st); }
+        top.addView(tt, new LinearLayout.LayoutParams(0, -2, 1));
+        if (back != null) {
+            TextView b = new TextView(this); b.setText("رجوع ›"); b.setTextColor(Color.parseColor("#7DD3FC")); b.setTextSize(14);
+            b.setPadding(px(12), px(8), px(12), px(8)); b.setBackground(round(Color.parseColor("#162236"), 16));
+            b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); back.run(); } });
+            top.addView(b);
+        }
+        box.addView(top);
+        if (grid != null && grid.length > 0) {
+            LinearLayout row = null;
+            for (int k = 0; k < grid.length; k++) {
+                if (k % 4 == 0) { row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(px(6), px(4), px(6), 0); box.addView(row); }
+                final int fk = k;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER);
+                cell.setPadding(px(4), px(10), px(4), px(10));
+                cell.setBackground(round(Color.parseColor(k == 0 ? "#0C4A6E" : "#162236"), 14));
+                TextView ic = new TextView(this); ic.setText(grid[k][0]); ic.setTextSize(22); ic.setGravity(Gravity.CENTER);
+                TextView lb = new TextView(this); lb.setText(grid[k][1]); lb.setTextSize(11.5f); lb.setTextColor(Color.parseColor("#CBD5E1")); lb.setGravity(Gravity.CENTER); lb.setMaxLines(2);
+                cell.addView(ic); cell.addView(lb);
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1); cl.setMargins(px(4), px(4), px(4), px(4));
+                row.addView(cell, cl);
+                cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); cb.grid(fk); } });
+            }
+            if (row != null) for (int k = grid.length % 4; k > 0 && k < 4; k++) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        }
+        for (int k = 0; k < rows.size(); k++) {
+            final int fk = k;
+            String[] r = rows.get(k);
+            if (r.length > 3 && r[3] != null) sheetHead(box, r[3]);
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL); line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(px(14), px(11), px(14), px(11));
+            line.setBackground(round(Color.parseColor("#162236"), 12));
+            LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL);
+            TextView a = new TextView(this); a.setText(r[0]); a.setTextColor(Color.WHITE); a.setTextSize(15); tx.addView(a);
+            if (r.length > 1 && r[1] != null && !r[1].isEmpty()) { TextView b = new TextView(this); b.setText(r[1]); b.setTextColor(Color.parseColor("#94A3B8")); b.setTextSize(12.5f); b.setPadding(0, px(2), 0, 0); tx.addView(b); }
+            line.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            if (r.length > 2 && r[2] != null) {
+                boolean on = r[2].equals("on");
+                TextView pill = new TextView(this);
+                pill.setText(on ? "شغّال" : "طافي"); pill.setTextSize(12); pill.setTypeface(null, android.graphics.Typeface.BOLD);
+                pill.setTextColor(on ? Color.WHITE : Color.parseColor("#94A3B8"));
+                pill.setPadding(px(12), px(4), px(12), px(4));
+                pill.setBackground(round(Color.parseColor(on ? "#16A34A" : "#334155"), 20));
+                line.addView(pill);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(px(10), px(3), px(10), px(3));
+            box.addView(line, lp);
+            line.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); cb.row(fk); } });
+        }
+        dg.show();
+    }
+
+    static String[] rowOf(String title, String sub, String pill, String head) { return new String[]{title, sub, pill, head}; }
+
+    /** "03 - Ted Lasso الموسم الثاني الحلقة 3.mp4" → "الحلقة 3" when it's inside its series folder. */
+    static String shortEp(String name, String folder) {
+        int n = epNo(name);
+        if (n >= 0 && folder != null && !folder.isEmpty()) return "الحلقة " + n;
+        int dot = name.lastIndexOf('.'); return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    String fileSub(File f) {
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M", new Locale("ar"));
+        String pr = progress(f.getName());
+        String ext = f.getName().toLowerCase(Locale.ROOT).endsWith(".ts") ? "  •  ⚠️ .ts" : "";
+        return (pr.isEmpty() ? "" : pr + "  •  ") + mb(f.length()) + "  •  " + df.format(new Date(f.lastModified())) + ext;
+    }
+
     void vaultList() {
         int tid = tidyVault();
         if (tid > 0) toast("🧹 رتّبت " + tid + " حلقة بمجلدات");
@@ -2188,15 +2277,7 @@ public class BrowserActivity extends Activity {
         purgeTrash();
         File[] tr = new File(vaultDir(), ".trash").listFiles();
         final int trN = tr == null ? 0 : tr.length;
-        final int head = 5 + dirs.size();
-        String[] items = new String[head + files.size()];
-        items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
-        items[1] = "➕ ضيف فيديوهات للخزنة (من تلفون ثاني أو الملفات)";
-        items[2] = "🗑️ احذف الحلقة من الخزنة لما أخلصها: " + (delWatched() ? "شغّال ✅" : "طافي");
-        items[3] = "♻️ المحذوفة" + (trN > 0 ? " (" + trN + ")" : "");
-        items[4] = Sync.code(this).isEmpty() ? "🔗 اربط مع تلفوني الثاني (يعرف وين وصلت)" : "🔄 زامن مع تلفوني الثاني الحين (مربوط ✅)";
-        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[5 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")" + seriesWhere(dirs.get(k)); }
-        for (int k = 0; k < files.size(); k++) items[head + k] = vaultRow(files.get(k));
+        final boolean linked = !Sync.code(this).isEmpty();
         if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
             getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
             new AlertDialog.Builder(this).setTitle("🔒 الخزنة")
@@ -2204,20 +2285,35 @@ public class BrowserActivity extends Activity {
                 .setPositiveButton("فهمت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }}).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("🔒 الخزنة (" + vaultFiles().length + ")")
-            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                if (w == 0) {
+        String[][] grid = {{"➕", "ضيف فيديوهات"}, {"♻️", "المحذوفة" + (trN > 0 ? " (" + trN + ")" : "")}, {linked ? "🔄" : "🔗", linked ? "زامن الحين" : "اربط تلفوني"}, {"📂", "فيديوهاتي"}};
+        final List<String[]> rows = new ArrayList<>();
+        for (int k = 0; k < dirs.size(); k++) {
+            File[] in = dirs.get(k).listFiles();
+            String where = seriesWhere(dirs.get(k)).replace("\n", "").trim();
+            rows.add(rowOf("📚 " + dirs.get(k).getName(), (in == null ? 0 : in.length) + " حلقة" + (where.isEmpty() ? "" : "  •  " + where), null, k == 0 ? "📚 المسلسلات" : null));
+        }
+        for (int k = 0; k < files.size(); k++) rows.add(rowOf("🎬 " + shortEp(files.get(k).getName(), ""), fileSub(files.get(k)), null, k == 0 ? "🎬 فيديوهات" : null));
+        rows.add(rowOf("📥 التحميل الجديد يروح للخزنة على طول", null, dl ? "on" : "off", "⚙️ إعدادات الخزنة"));
+        rows.add(rowOf("🗑️ احذف الحلقة لما أخلصها", "ترجع من ♻️ المحذوفة لين ٣ أيام", delWatched() ? "on" : "off", null));
+        final int nd = dirs.size(), nf = files.size();
+        int total = vaultFiles().length;
+        sheet("🔒 الخزنة", total + " فيديو" + (dirs.isEmpty() ? "" : " • " + dirs.size() + " مسلسل"), null, grid, rows, new SheetCb() {
+            public void grid(int i) {
+                if (i == 0) pickIntoVault();
+                else if (i == 1) trashList();
+                else if (i == 2) { if (Sync.code(BrowserActivity.this).isEmpty()) syncSetup(); else syncNow(false); }
+                else openDownloads();
+            }
+            public void row(int i) {
+                if (i < nd) vaultSeries(dirs.get(i));
+                else if (i < nd + nf) vaultActions(files.get(i - nd), null, 0);
+                else if (i == nd + nf) {
                     getSharedPreferences("b", 0).edit().putBoolean("dl_vault", !dl).apply();
                     toast(!dl ? "📥 أي تحميل جديد يروح للخزنة 🔒" : "📥 التحميل يرجع للتنزيلات ← Mane3");
                     vaultList();
-                } else if (w == 1) pickIntoVault();
-                else if (w == 2) { getSharedPreferences("b", 0).edit().putBoolean("delw", !delWatched()).apply(); toast(delWatched() ? "🗑️ الحلقة تنحذف لما تخلصها" : "الحلقات تظل بعد ما تخلصها"); vaultList(); }
-                else if (w == 3) trashList();
-                else if (w == 4) { if (Sync.code(BrowserActivity.this).isEmpty()) syncSetup(); else syncNow(false); }
-                else if (w < head) vaultSeries(dirs.get(w - 5));
-                else vaultActions(files.get(w - head), null, 0);
-            }})
-            .setNegativeButton("سكّر", null).show();
+                } else { getSharedPreferences("b", 0).edit().putBoolean("delw", !delWatched()).apply(); toast(delWatched() ? "🗑️ الحلقة تنحذف لما تخلصها" : "الحلقات تظل بعد ما تخلصها"); vaultList(); }
+            }
+        });
     }
 
     String vaultRow(File f) {
@@ -2304,26 +2400,31 @@ public class BrowserActivity extends Activity {
         Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
         final List<File> tss = new ArrayList<>();
         for (File f : l) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".ts")) tss.add(f);
-        String[] items = new String[l.size() + 4];
-        items[0] = tss.isEmpty() ? "▶️ شغّلها كلها بالترتيب" : "🔧 صلّح صوت الحلقات (" + tss.size() + " ملف .ts)";
-        items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
-        items[2] = "🔓 طلّع المسلسل كله للتنزيلات";
-        items[3] = "📤 أرسل المسلسل لتلفون ثاني";
-        for (int k = 0; k < l.size(); k++) items[k + 4] = vaultRow(l.get(k));
-        new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")" + epBusy(dir.getName()))
-            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+        String[][] grid = {
+            tss.isEmpty() ? new String[]{"▶️", "شغّلها كلها"} : new String[]{"🔧", "صلّح الصوت (" + tss.size() + ")"},
+            {"🧹", "شيل المكرر"}, {"📤", "أرسل لتلفون ثاني"}, {"🔓", "طلّعها للتنزيلات"}};
+        List<String[]> rows = new ArrayList<>();
+        for (int k = 0; k < l.size(); k++) {
+            String pr = progress(l.get(k).getName());
+            String ic = pr.startsWith("✅") ? "✅ " : pr.startsWith("⏯") ? "⏯️ " : "🎬 ";
+            rows.add(rowOf(ic + shortEp(l.get(k).getName(), dir.getName()), fileSub(l.get(k)), null, k == 0 ? "الحلقات" : null));
+        }
+        String busy = epBusy(dir.getName()).trim();
+        String where = seriesWhere(dir).replace("\n", "").trim();
+        sheet("📚 " + dir.getName(), l.size() + " حلقة" + (where.isEmpty() ? "" : "  •  " + where) + (busy.isEmpty() ? "" : "  •  " + busy),
+            new Runnable() { public void run() { vaultList(); } }, grid, rows, new SheetCb() {
+            public void grid(int w) {
                 if (w == 0) { if (tss.isEmpty()) playFiles(l, 0); else fixTs(tss, new Runnable() { public void run() { vaultSeries(dir); } }); }
                 else if (w == 1) {
                     List<Object[]> it = new ArrayList<>();
                     for (final File f : l) it.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f, new Runnable() { public void run() { f.delete(); } }});
                     dedupe(it, new Runnable() { public void run() { vaultSeries(dir); } });
                 }
-                else if (w == 2) moveManyOut(l);
-                else if (w == 3) sendFiles(l, dir.getName());
-                else vaultActions(l.get(w - 4), l, w - 4);
-            }})
-            .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
-            .show();
+                else if (w == 2) sendFiles(l, dir.getName());
+                else moveManyOut(l);
+            }
+            public void row(int i) { vaultActions(l.get(i), l, i); }
+        });
     }
 
     void playFiles(final List<File> l, final int i) {
@@ -2340,8 +2441,15 @@ public class BrowserActivity extends Activity {
     }
 
     void vaultActions(final File f, final List<File> list, final int idx) {
-        new AlertDialog.Builder(this).setTitle(f.getName())
-            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني", "ℹ️ نوع الصوت والصورة", "🔧 صلّح الصوت (إذا ما يطلع)"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+        final File par = f.getParentFile();
+        final boolean inSeries = par != null && !par.equals(vaultDir());
+        String[][] grid = {{"▶️", "شغّل"}, {"🎬", "افتح بـVLC"}, {"✏️", "غيّر الاسم"}, {"🗑️", "احذف"}};
+        List<String[]> rows = new ArrayList<>();
+        rows.add(rowOf("🔓 طلّعه من الخزنة", "يروح للتنزيلات ← Mane3", null, "أكثر"));
+        rows.add(rowOf("ℹ️ نوع الصوت والصورة", null, null, null));
+        rows.add(rowOf("🔧 صلّح الصوت", "إذا ما يطلع صوت أو مكسّر", null, null));
+        final int[] mapG = {0, 4, 2, 3}, mapR = {1, 5, 6};
+        final android.content.DialogInterface.OnClickListener act = new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 6) { fixTs(Collections.singletonList(f), new Runnable() { public void run() { vaultBack(f); } }); return; }
                 if (w == 5) { fileInfo(Uri.fromFile(f), f, f.getName()); return; }
                 if (w == 4) { openOther(VaultProvider.uriFor(f), f.getName(), false); return; }
@@ -2368,7 +2476,12 @@ public class BrowserActivity extends Activity {
                             toast(f.delete() ? "🗑️ انحذف" : "ما قدرت أحذفه"); vaultBack(f);
                         }}).setNegativeButton("لا", null).show();
                 }
-            }}).show();
+            }};
+        sheet((inSeries ? shortEp(f.getName(), par.getName()) : shortEp(f.getName(), "")), (inSeries ? "📚 " + par.getName() + "  •  " : "") + fileSub(f),
+            new Runnable() { public void run() { vaultBack(f); } }, grid, rows, new SheetCb() {
+                public void grid(int i) { act.onClick(null, mapG[i]); }
+                public void row(int i) { act.onClick(null, mapR[i]); }
+            });
     }
 
     static final String VLC = "org.videolan.vlc";
