@@ -1,6 +1,6 @@
 {
-  "versionCode": 78,
-  "versionName": "11.2",
-  "notes": "🔧 «شيل المكرر» صار يخلي النسخة اللي صوتها يشتغل بتلفونك (قبل كان ممكن يخلي نسخة صوتها نوعه ما يشتغل عندك)، وإذا ما قدر يقرا ملف ما يحذف شي من هالحلقة.",
+  "versionCode": 79,
+  "versionName": "11.3",
+  "notes": "📡 «كل الحلقات»: إذا السيرفر اللي اخترته (مثل UpDown) ما فيه الحلقة، يجرب السيرفرات الثانية بروحه وحدة وحدة (غير VideoTube).",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

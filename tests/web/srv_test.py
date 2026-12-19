@@ -31,5 +31,15 @@ with sync_playwright() as p:
     pg.evaluate("window.__badSrv=['VideoTube','UpDown'];window.__wantSrv='UpDown';__cmd('grab',1)")
     assert pg.evaluate('window.__clicked') == 'Streamtape', pg.evaluate('window.__clicked')
     assert any(t == '__srvused' for _, t in pg.evaluate('__got')), pg.evaluate('__got')
+    # 11.3: nothing found on that server → next untried, not-bad server at step 9
+    pg.goto('https://site.test/x-ep-6/watch/'); pg.evaluate(INJ)
+    pg.evaluate("window.__badSrv=['VideoTube'];window.__wantSrv='UpDown';__cmd('grab',1)")
+    assert pg.evaluate('window.__clicked') == 'UpDown'
+    pg.evaluate("window.__clicked='';__cmd('grab',9)")
+    assert pg.evaluate('window.__clicked') == 'Streamtape', pg.evaluate('window.__clicked')
+    pg.evaluate("window.__clicked='';__cmd('grab',15)")
+    assert pg.evaluate('window.__clicked') == 'Mixdrop', pg.evaluate('window.__clicked')
+    pg.evaluate("window.__clicked='';window.__found=true;__cmd('grab',21)")
+    assert pg.evaluate('window.__clicked') == ''
     print('OK')
     b.close()

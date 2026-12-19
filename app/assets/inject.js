@@ -365,6 +365,22 @@
       }
     }
     if (TOP && window.__wantSrv && (step === 1 || step === 5) && !window.__srvDone) { if (window.__pickServer(window.__wantSrv)) { window.__srvDone = 1; try { B.media('[]', '__reset'); } catch (e) {} } }
+    // that server has nothing for this episode (deleted / broken): try the next one every ~12s
+    if (TOP && !window.__found && step >= 9 && (step - 9) % 6 === 0) {
+      var bad2 = (window.__badSrv || []).map(function (x) { return x.toLowerCase(); });
+      var tried = window.__srvTried || (window.__srvTried = window.__wantSrv ? [window.__wantSrv.toLowerCase()] : []);
+      var all = JSON.parse(window.__servers());
+      for (var z = 0; z < all.length; z++) {
+        var nm = all[z].toLowerCase();
+        if (bad2.indexOf(nm) >= 0 || tried.indexOf(nm) >= 0) continue;
+        tried.push(nm);
+        if (window.__pickServer(all[z])) {
+          window.__srvDone = 1;
+          try { B.media('[]', '__reset'); B.media(JSON.stringify(['srv:' + all[z]]), '__srvused'); } catch (e) {}
+        }
+        break;
+      }
+    }
     var vs = document.querySelectorAll('video');
     vs.forEach(function (v) {
       try { v.muted = false; v.volume = 0; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}

@@ -2862,7 +2862,7 @@ public class BrowserActivity extends Activity {
         String want = epSrvUsed != null ? epSrvUsed : srvFor(grabSite);
         JSONArray bad = new JSONArray(); for (String x : getSharedPreferences("b", 0).getStringSet("srvbad:" + grabSite, new HashSet<String>())) bad.put(x);
         if (grabSite != null && grabSite.contains("topcin")) bad.put("VideoTube");   // he found it: picture only
-        grab.evaluateJavascript("window.__autonext=false;window.__badSrv=" + bad + ";window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
+        grab.evaluateJavascript("window.__autonext=false;window.__found=" + (epFound > 0) + ";window.__badSrv=" + bad + ";window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
             if (epQueue == null) return;
             String watch = "";
             try {
@@ -2881,7 +2881,7 @@ public class BrowserActivity extends Activity {
             } else if (!epWatched && t > 12000 && !watch.isEmpty()) {
                 epWatched = true; epStart = now - 4000;
                 grab.loadUrl(watch);
-            } else if (t > 50000) {
+            } else if (t > 80000) {   // room for trying 3 more servers
                 String last = pickMain(new ArrayList<>(grabMedia), true);
                 if (last != null) { epSave(last); epWaitFor(epQueue.get(epIdx)); return; }
                 epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false);
