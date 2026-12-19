@@ -1,6 +1,6 @@
 {
-  "versionCode": 64,
-  "versionName": "9.8",
-  "notes": "📡 «كل الحلقات» يسألك أي سيرفر تنزّل منه (UpDown، Streamtape…) ويتذكره لكل موقع. توب سينما صار على UpDown تلقائياً لأنه ينزل بصوت.",
+  "versionCode": 65,
+  "versionName": "9.9",
+  "notes": "🔧 تصليح «السيرفر فيه مشكلة (503)» بنص التحميل: إذا السيرفر قال «زحمة» التحميل يخفف الاتصالات بروحه ويكمّل من وين وقف بدل ما يوقف، ويتذكر كم اتصال يتحمّل كل سيرفر.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

@@ -51,7 +51,7 @@ public class HlsDownloader {
 
     static byte[] fetch(String u, Map<String, String> h) throws IOException {
         IOException last = null;
-        for (int t = 0; t < 4; t++) {
+        for (int t = 0; t < 8; t++) {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(u).openConnection();
@@ -63,7 +63,13 @@ public class HlsDownloader {
                     while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
                     return b.toByteArray();
                 }
-            } catch (IOException e) { last = e; try { Thread.sleep(800L * (t + 1)); } catch (InterruptedException ignored) {} }
+            } catch (IOException e) {
+                last = e;
+                String m = e.getMessage() == null ? "" : e.getMessage();
+                boolean busy = m.equals("HTTP 503") || m.equals("HTTP 429");
+                if (!busy && (t >= 3 || m.startsWith("HTTP 4"))) break;   // only "server busy" is worth waiting long for
+                try { Thread.sleep(busy ? Math.min(20000L, 2000L << t) : 800L * (t + 1)); } catch (InterruptedException ignored) {}
+            }
             finally { if (c != null) c.disconnect(); }
         }
         throw last;

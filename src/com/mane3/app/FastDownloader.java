@@ -20,6 +20,7 @@ import java.nio.channels.FileChannel;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * ⚡ Many connections at once (HTTP Range), like IDM/ADM. Servers often cap each connection,
@@ -35,6 +36,8 @@ public class FastDownloader {
     static final long MIN_SIZE = 3L * 1024 * 1024;
     static final ExecutorService QUEUE = Executors.newFixedThreadPool(2);
     static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
+    /** Hosts that answered "busy" with many connections: how many they tolerate. */
+    static final Map<String, Integer> MAXC = new HashMap<>();
 
     public static void start(final Context ctx, final String url, final String name, final String mime, final Map<String, String> h,
                              final boolean video, final Fallback fallback, final Done done) {
@@ -195,50 +198,72 @@ public class FastDownloader {
         final FileChannel ch = fos.getChannel();
         final AtomicLong next = new AtomicLong(0), got = new AtomicLong(0);
         final String[] err = {null};
-        ExecutorService pool = Executors.newFixedThreadPool(CONNS);
-        List<Future<?>> fs = new ArrayList<>();
-        for (int k = 0; k < CONNS; k++) fs.add(pool.submit(new Runnable() { public void run() {
-            byte[] buf = new byte[65536];
-            while (err[0] == null) {
-                long from = next.getAndAdd(CHUNK);
-                if (from >= size) return;
-                long to = Math.min(size, from + CHUNK) - 1;
-                long pos = from;
-                for (int t = 0; t < 5 && pos <= to && err[0] == null; t++) {
-                    HttpURLConnection c = null;
-                    try {
-                        c = open(url, h, pos, to);
-                        int code = c.getResponseCode();
-                        if (code != 206) throw new IOException("HTTP " + code);
-                        InputStream in = c.getInputStream();
-                        int n;
-                        while (pos <= to && (n = in.read(buf, 0, (int) Math.min(buf.length, to - pos + 1))) > 0) {
-                            ByteBuffer bb = ByteBuffer.wrap(buf, 0, n);
-                            long p = pos;
-                            while (bb.hasRemaining()) p += ch.write(bb, p);
-                            pos += n; got.addAndGet(n);
-                        }
-                        in.close();
-                    } catch (IOException e) {
-                        if (t == 4) { err[0] = e.getMessage(); return; }
-                        try { Thread.sleep(1000L * (t + 1)); } catch (InterruptedException ie) { return; }
-                    } finally { if (c != null) c.disconnect(); }
-                }
-                if (pos <= to && err[0] == null) { err[0] = "انقطع"; return; }
-            }
-        }}));
-        pool.shutdown();
+        final ConcurrentLinkedQueue<long[]> redo = new ConcurrentLinkedQueue<>();   // ranges a worker gave back
+        final AtomicInteger alive = new AtomicInteger(0);
+        final String host = new URL(url).getHost();
+        Integer cap; synchronized (MAXC) { cap = MAXC.get(host); }
+        int conns = cap != null ? cap : CONNS;
         long t0 = System.currentTimeMillis(), lastB = 0, lastT = t0;
         double speed = 0;
-        while (!pool.awaitTermination(1, TimeUnit.SECONDS)) {
-            long now = System.currentTimeMillis(), b = got.get();
-            double inst = (b - lastB) * 1000.0 / Math.max(1, now - lastT);
-            speed = speed == 0 ? inst : speed * 0.7 + inst * 0.3;
-            lastB = b; lastT = now;
-            int pct = (int) (b * 100 / size);
-            String left = speed > 1000 ? " • باقي " + eta((size - b) / speed) : "";
-            nb.setProgress(100, pct, false).setContentText(pct + "% • " + mb(b) + " / " + mb(size) + " • " + mb((long) speed) + "/ث" + left);
-            nm.notify(nid, nb.build());
+        // Round 1 with many connections; servers that say "busy" (503/429) make workers give their range back and quit,
+        // so the rest keep going with fewer connections. Leftovers get finished afterwards by one patient connection.
+        for (int round = 0; round < 6 && err[0] == null; round++) {
+            if (round > 0 && redo.isEmpty()) break;
+            final int n = round == 0 ? conns : 1;
+            alive.set(n);
+            ExecutorService pool = Executors.newFixedThreadPool(n);
+            for (int k = 0; k < n; k++) pool.submit(new Runnable() { public void run() {
+                byte[] buf = new byte[65536];
+                try {
+                    while (err[0] == null) {
+                        long from, to;
+                        long[] r = redo.poll();
+                        if (r != null) { from = r[0]; to = r[1]; }
+                        else { from = next.getAndAdd(CHUNK); if (from >= size) return; to = Math.min(size, from + CHUNK) - 1; }
+                        long pos = from; int busy = 0;
+                        for (int t = 0; pos <= to && err[0] == null; t++) {
+                            HttpURLConnection c = null;
+                            try {
+                                c = open(url, h, pos, to);
+                                int code = c.getResponseCode();
+                                if (code != 206) throw new IOException("HTTP " + code);
+                                InputStream in = c.getInputStream();
+                                int m;
+                                while (pos <= to && (m = in.read(buf, 0, (int) Math.min(buf.length, to - pos + 1))) > 0) {
+                                    ByteBuffer bb = ByteBuffer.wrap(buf, 0, m);
+                                    long p = pos;
+                                    while (bb.hasRemaining()) p += ch.write(bb, p);
+                                    pos += m; got.addAndGet(m);
+                                }
+                                in.close();
+                                t = -1; busy = 0;   // progress made: reset tries
+                            } catch (IOException e) {
+                                String msg = e.getMessage() == null ? "" : e.getMessage();
+                                boolean tooMany = msg.equals("HTTP 503") || msg.equals("HTTP 429") || msg.equals("HTTP 509");
+                                if (tooMany && alive.get() > 1) {          // server wants fewer connections: hand back and leave
+                                    redo.add(new long[]{pos, to});
+                                    synchronized (MAXC) { Integer cur = MAXC.get(host); MAXC.put(host, Math.max(1, Math.min(cur == null ? CONNS : cur, alive.get() - 1))); }
+                                    return;
+                                }
+                                if (tooMany && ++busy <= 12) { try { Thread.sleep(Math.min(30000L, 2000L << Math.min(busy, 4))); } catch (InterruptedException ie) { return; } t = -1; continue; }
+                                if (msg.startsWith("HTTP 4") || t >= 4 || busy > 12) { err[0] = msg; return; }
+                                try { Thread.sleep(1000L * (t + 1)); } catch (InterruptedException ie) { return; }
+                            } finally { if (c != null) c.disconnect(); }
+                        }
+                    }
+                } finally { alive.decrementAndGet(); }
+            }});
+            pool.shutdown();
+            while (!pool.awaitTermination(1, TimeUnit.SECONDS)) {
+                long now = System.currentTimeMillis(), bb = got.get();
+                double inst = (bb - lastB) * 1000.0 / Math.max(1, now - lastT);
+                speed = speed == 0 ? inst : speed * 0.7 + inst * 0.3;
+                lastB = bb; lastT = now;
+                int pct = (int) (bb * 100 / size);
+                String left = speed > 1000 ? " • باقي " + eta((size - bb) / speed) : "";
+                nb.setProgress(100, pct, false).setContentText(pct + "% • " + mb(bb) + " / " + mb(size) + " • " + mb((long) speed) + "/ث" + left + " • " + Math.max(1, alive.get()) + "🔗");
+                nm.notify(nid, nb.build());
+            }
         }
         try { ch.close(); fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
         if (err[0] != null || got.get() < size) {
