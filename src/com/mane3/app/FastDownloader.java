@@ -277,8 +277,9 @@ public class FastDownloader {
                                     return;
                                 }
                                 if (tooMany && ++busy <= 12) { try { Thread.sleep(Math.min(30000L, 2000L << Math.min(busy, 4))); } catch (InterruptedException ie) { return; } t = -1; continue; }
-                                if (msg.startsWith("HTTP 4") || t >= 4 || busy > 12) { err[0] = msg; return; }
-                                try { Thread.sleep(1000L * (t + 1)); } catch (InterruptedException ie) { return; }
+                                // network hiccup (wifi switch, timeout): keep the bytes we have and keep trying from the same byte (~8 min)
+                                if (msg.startsWith("HTTP 4") || t >= 20 || busy > 12) { err[0] = msg; return; }
+                                try { Thread.sleep(Math.min(30000L, 1500L * (t + 1))); } catch (InterruptedException ie) { return; }
                             } finally { if (c != null) c.disconnect(); }
                         }
                     }

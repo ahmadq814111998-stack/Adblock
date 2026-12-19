@@ -2756,9 +2756,17 @@ public class BrowserActivity extends Activity {
             return;
         }
         int tries = j.optInt("tries", 0);
-        if (tries >= 3 || j.optBoolean("paused")) return;
+        if (j.optBoolean("paused")) return;
+        if (tries >= 5) {
+            List<String> ns = new ArrayList<>(); for (String[] e : left) ns.add(e[2]);
+            Why.notifyFail(this, j.optString("f"), "حاولت ٥ مرات وما نزلت الحلقة " + android.text.TextUtils.join("، ", ns) + ".\n👈 جرّب سيرفر ثاني (Mixdrop أو Streamtape)، أو ⋮ ← 🔁 كمّل الحلقات بعد شوي.");
+            return;
+        }
         try { j.put("tries", tries + 1); } catch (Exception ignored) {}
         epPut(j);
+        List<String> ns = new ArrayList<>(); for (String[] e : left) ns.add(e[2]);
+        Why.notifyDone(this, "🔁 أعيد الحلقة " + android.text.TextUtils.join("، ", ns) + " (محاولة " + (tries + 2) + ")",
+            "التحميل انقطع، بعيدها من جديد بعد ٢٠ ثانية. خل المتصفح مفتوح.");
         h.postDelayed(new Runnable() { public void run() {
             if (epQueue != null || isFinishing()) return;
             toast("🔁 أعيد الحلقات اللي ما نزلت (" + left.size() + ")");

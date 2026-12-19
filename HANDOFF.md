@@ -49,6 +49,7 @@ Headless Chrome (`/opt/google/chrome/chrome`) + Playwright: `tests/web/*.html` a
 - Out of scope (declined): game speed hacks / bots (Survivor.io), downloading from YouTube/Netflix/Shahid.
 
 ## Versions
+- 10.9 «it doesn't retry»: FastDownloader network errors retried 20× from the same byte (backoff up to 30s, ~8 min) before failing; series retry rounds 3 → 5 with a notification each round («🔁 أعيد الحلقة …») and a final one naming what never came.
 - 10.8 downloads froze half way (screen off / background: our threads slept). `DlService`: foreground service (channel `dlkeep`, MIN) + PARTIAL_WAKE_LOCK + WIFI_MODE_FULL_HIGH_PERF lock while `N` > 0; `on()` at submit (FastDownloader.start, HlsDownloader.start/queue), `off()` in the task's finally. Added WAKE_LOCK permission + service in the manifest. (VPN being active exempts background FGS starts on 12+.)
 - 10.7 "connection cut" on UpDown episodes 2/11/12 (fast probe failed → DM fallback failed too): FastDownloader and HLS queues now 1 file at a time; probe retried 3 rounds (4s, 8s) on network errors before falling back; workers treat reset/closed/unexpected end/refused like 503 (give range back, fewer connections).
 - 10.6 DownloadManager fallback no longer counts as done at enqueue: status "dm:<id>" (`epMarkDm`), `dmState` = run/ok/x via DM query, used by `epRemaining`/`epAfter` (busy while running). `Why.onDm` hook (set by the browser) re-runs `epAfter` when a DM download ends. Series list titles show `epBusy` («⏳ يتحمّل: …»). Cause: the "all done" note came while episode 2 was still downloading.
