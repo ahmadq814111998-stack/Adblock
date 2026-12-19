@@ -1,6 +1,10 @@
 {
-  "versionCode": 102,
-  "versionName": "13.6",
-  "notes": "⚡ التحديث يوصلك أسرع: يتأكد كل ما تفتح مانع أو ترجع له، وبالخلفية كل ٣ ساعات بدل ١٢.",
-  "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
+ "versionCode": 103,
+ "versionName": "13.7",
+ "notes": "⚡ التحديث ما يعلق إذا GitHub تأخر: رابط ثابت + سيرفر احتياطي، ويعيد المحاولة بروحه.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/a4ba4a9184250c066fbb5f35a211e3a7ddfb1ad3/updates/Mane3.apk",
+ "mirrors": [
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@a4ba4a9184250c066fbb5f35a211e3a7ddfb1ad3/updates/Mane3.apk",
+  "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
+ ]
 }
