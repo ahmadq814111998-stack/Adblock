@@ -2065,7 +2065,7 @@ public class BrowserActivity extends Activity {
             try {
                 if (vv.isPlaying()) {
                     pos[0] = vv.getCurrentPosition();
-                    if (++pos[1] % 5 == 0) getSharedPreferences("b", 0).edit().putInt(key, pos[0]).apply();
+                    if (++pos[1] % 5 == 0) getSharedPreferences("b", 0).edit().putInt(key, pos[0]).putLong("lt:" + key.substring(3), System.currentTimeMillis()).apply();
                 }
             } catch (Exception e) { }
             h.postDelayed(this, 1000);
@@ -2097,7 +2097,7 @@ public class BrowserActivity extends Activity {
             if (pos[0] != -1) try {
                 int p = vv.isPlaying() ? vv.getCurrentPosition() : pos[0], dur = vv.getDuration();
                 if (dur > 0 && p >= dur - Math.max(60000, dur / 20)) { pos[0] = -1; watched(u, key.substring(3)); }   // closed during the end credits = finished
-                else if (p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply();
+                else if (p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).putLong("lt:" + key.substring(3), System.currentTimeMillis()).apply();
             } catch (Exception e) { }
             try { vv.stopPlayback(); } catch (Exception e) { }
             setRequestedOrientation(oldOr);
@@ -2170,7 +2170,7 @@ public class BrowserActivity extends Activity {
             .setNegativeButton("إلغاء", null).show();
     }
 
-    void openVault() { vaultGate(new Runnable() { public void run() { vaultList(); } }); }
+    void openVault() { vaultGate(new Runnable() { public void run() { if (!Sync.code(BrowserActivity.this).isEmpty()) syncNow(true); vaultList(); } }); }
 
     void vaultList() {
         int tid = tidyVault();
@@ -2188,13 +2188,14 @@ public class BrowserActivity extends Activity {
         purgeTrash();
         File[] tr = new File(vaultDir(), ".trash").listFiles();
         final int trN = tr == null ? 0 : tr.length;
-        final int head = 4 + dirs.size();
+        final int head = 5 + dirs.size();
         String[] items = new String[head + files.size()];
         items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
         items[1] = "➕ ضيف فيديوهات للخزنة (من تلفون ثاني أو الملفات)";
         items[2] = "🗑️ احذف الحلقة من الخزنة لما أخلصها: " + (delWatched() ? "شغّال ✅" : "طافي");
         items[3] = "♻️ المحذوفة" + (trN > 0 ? " (" + trN + ")" : "");
-        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[4 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")" + seriesWhere(dirs.get(k)); }
+        items[4] = Sync.code(this).isEmpty() ? "🔗 اربط مع تلفوني الثاني (يعرف وين وصلت)" : "🔄 زامن مع تلفوني الثاني الحين (مربوط ✅)";
+        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[5 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")" + seriesWhere(dirs.get(k)); }
         for (int k = 0; k < files.size(); k++) items[head + k] = vaultRow(files.get(k));
         if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
             getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
@@ -2212,7 +2213,8 @@ public class BrowserActivity extends Activity {
                 } else if (w == 1) pickIntoVault();
                 else if (w == 2) { getSharedPreferences("b", 0).edit().putBoolean("delw", !delWatched()).apply(); toast(delWatched() ? "🗑️ الحلقة تنحذف لما تخلصها" : "الحلقات تظل بعد ما تخلصها"); vaultList(); }
                 else if (w == 3) trashList();
-                else if (w < head) vaultSeries(dirs.get(w - 4));
+                else if (w == 4) { if (Sync.code(BrowserActivity.this).isEmpty()) syncSetup(); else syncNow(false); }
+                else if (w < head) vaultSeries(dirs.get(w - 5));
                 else vaultActions(files.get(w - head), null, 0);
             }})
             .setNegativeButton("سكّر", null).show();
@@ -2239,16 +2241,20 @@ public class BrowserActivity extends Activity {
 
     /** Finished an episode: remember it; vault copy goes to the vault's bin (restorable 3 days) if he wants that. */
     void watched(Uri u, String name) {
-        getSharedPreferences("b", 0).edit().remove("lp:" + name).putBoolean("lw:" + name, true).apply();
+        getSharedPreferences("b", 0).edit().remove("lp:" + name).putBoolean("lw:" + name, true).putLong("lt:" + name, System.currentTimeMillis()).apply();
+        if ("file".equals(u.getScheme())) toBin(new File(u.getPath()), true);
+    }
+
+    /** Vault copy of a finished episode → bin (if he wants that). */
+    void toBin(File f, boolean say) {
         try {
-            if (!"file".equals(u.getScheme()) || !delWatched()) return;
-            File f = new File(u.getPath());
+            if (!delWatched()) return;
             String vp = vaultDir().getCanonicalPath();
             if (!f.getCanonicalPath().startsWith(vp + File.separator) || f.getCanonicalPath().contains("/.trash/")) return;
             File p = f.getParentFile();
             String folder = p != null && !p.getCanonicalPath().equals(vp) ? p.getName() : "";
             File t = new File(trashDir(), (folder.isEmpty() ? "" : folder + "__") + f.getName());
-            if (f.renameTo(t)) { t.setLastModified(System.currentTimeMillis()); toast("✅ خلصت الحلقة • انحذفت من الخزنة (ترجعها من ♻️ المحذوفة لين ٣ أيام)"); }
+            if (f.renameTo(t)) { t.setLastModified(System.currentTimeMillis()); if (say) toast("✅ خلصت الحلقة • انحذفت من الخزنة (ترجعها من ♻️ المحذوفة لين ٣ أيام)"); }
         } catch (Exception ignored) {}
     }
 
@@ -4081,7 +4087,46 @@ public class BrowserActivity extends Activity {
         if (!keep) web.onPause();
     }
     volatile boolean resumedNow = false;
-    @Override protected void onResume() { super.onResume(); resumedNow = true; web.onResume(); web.evaluateJavascript("window.__cmd&&__cmd('bgstate',0)", null); checkLock(); }
+    final Sync.Watched syncWatched = new Sync.Watched() { public void on(final List<String> names) {
+        runOnUiThread(new Runnable() { public void run() {   // finished on the other phone → leaves this vault too
+            int n = 0;
+            for (File f : vaultFiles()) if (names.contains(f.getName())) { toBin(f, false); n++; }
+            if (n > 0) toast("🔄 " + n + " حلقة خلصتها بتلفونك الثاني • انشالت من الخزنة");
+        } });
+    }};
+
+    void syncNow(final boolean quiet) {
+        Sync.serve(this, syncWatched);
+        Sync.now(this, new Sync.Done() { public void on(int got, int peers) {
+            if (got < 0) { if (!quiet) syncSetup(); return; }
+            if (peers > 0) toast("🔄 تزامن مع تلفونك الثاني ✅");
+            else if (!quiet) toast("ما لقيت تلفونك الثاني • لازم يكون على نفس الواي فاي ومانع مفتوح فيه");
+        }});
+    }
+
+    /** Same code on both phones = they trust each other. */
+    void syncSetup() {
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        String cur = Sync.code(this);
+        e.setText(cur.isEmpty() ? String.valueOf(100000 + new Random().nextInt(900000)) : cur);
+        new AlertDialog.Builder(this).setTitle("🔗 اربط مع تلفونك الثاني")
+            .setMessage("حط نفس هالرمز بمانع بالتلفون الثاني (الخزنة ← 🔗).\nبعدها التلفونين يعرفون وين وصلت بكل حلقة لما يكونون على نفس الواي فاي ومانع مفتوح.")
+            .setView(e)
+            .setPositiveButton("تمام", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                String c = e.getText().toString().trim();
+                if (c.length() < 4) { toast("الرمز لازم ٤ أرقام أو أكثر"); return; }
+                getSharedPreferences("b", 0).edit().putString("synccode", c).apply();
+                Sync.stop(BrowserActivity.this);
+                toast("🔗 انحفظ • حط نفس الرمز بالتلفون الثاني");
+                syncNow(false);
+            }})
+            .setNeutralButton(cur.isEmpty() ? "إلغاء" : "فك الربط", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (!Sync.code(BrowserActivity.this).isEmpty()) { getSharedPreferences("b", 0).edit().remove("synccode").apply(); Sync.stop(BrowserActivity.this); toast("انفك الربط"); }
+            }}).show();
+    }
+
+    @Override protected void onResume() { super.onResume(); if (!Sync.code(this).isEmpty()) Sync.serve(this, syncWatched); resumedNow = true; web.onResume(); web.evaluateJavascript("window.__cmd&&__cmd('bgstate',0)", null); checkLock(); }
 
     @Override protected void onStop() {
         super.onStop();
@@ -4097,6 +4142,7 @@ public class BrowserActivity extends Activity {
         if (isFinishing() && wipeOn()) wipeAll();
     }
     @Override protected void onDestroy() {
+        Sync.stop(this);
         if (wipeOn()) wipeAll();
         if (tts != null) try { tts.shutdown(); } catch (Exception ignored) {}
         if (epQueue != null) epStop(false);
