@@ -1,6 +1,6 @@
 {
-  "versionCode": 84,
-  "versionName": "11.8",
-  "notes": "ℹ️ لما تشغّل حلقة صوتها ما يشتغل بالتلفون، مانع يكتب لك نوع الصوت (AC-3 أو E-AC-3) — أحتاجه عشان أسوي مشغّل مانع يشغّلها بصوت.",
+  "versionCode": 85,
+  "versionName": "11.9",
+  "notes": "ℹ️ بالخزنة: اضغط أي حلقة ← «ℹ️ نوع الصوت والصورة» يقول لك شنو داخل الملف (AAC / AC-3 / E-AC-3…) وإذا يشتغل بتلفونك.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

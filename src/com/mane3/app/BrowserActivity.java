@@ -2249,7 +2249,8 @@ public class BrowserActivity extends Activity {
 
     void vaultActions(final File f, final List<File> list, final int idx) {
         new AlertDialog.Builder(this).setTitle(f.getName())
-            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني", "ℹ️ نوع الصوت والصورة"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 5) { fileInfo(Uri.fromFile(f), f, f.getName()); return; }
                 if (w == 4) { openOther(VaultProvider.uriFor(f), f.getName(), false); return; }
                 if (w == 0) {
                     if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) { if (list != null) playFiles(list, idx); else smartPlay(Uri.fromFile(f), f, f.getName(), null); }
@@ -2295,6 +2296,83 @@ public class BrowserActivity extends Activity {
             return any && !ok;
         } catch (Exception e) { return false; }
         finally { ex.release(); }
+    }
+
+    /** What's inside a .ts by its own tables (PAT/PMT): Android hides sound tracks it can't decode. */
+    static String tsStreams(File f) {
+        StringBuilder out = new StringBuilder();
+        try {
+            java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r");
+            byte[] b = new byte[188 * 4000];
+            int n = r.read(b); r.close();
+            int pmt = -1;
+            for (int pass = 0; pass < 2; pass++) for (int o = 0; o + 188 <= n; o += 188) {
+                if ((b[o] & 0xff) != 0x47) continue;
+                int pid = ((b[o + 1] & 0x1f) << 8) | (b[o + 2] & 0xff);
+                boolean start = (b[o + 1] & 0x40) != 0;
+                if (!start) continue;
+                int p = o + 4;
+                if ((b[o + 3] & 0x20) != 0) p += 1 + (b[o + 4] & 0xff);
+                p += 1 + (b[p] & 0xff);   // pointer field
+                if (pass == 0 && pid == 0 && (b[p] & 0xff) == 0) {
+                    int secLen = ((b[p + 1] & 0x0f) << 8) | (b[p + 2] & 0xff);
+                    for (int q = p + 8; q < p + 3 + secLen - 4; q += 4) {
+                        int prog = ((b[q] & 0xff) << 8) | (b[q + 1] & 0xff);
+                        if (prog != 0) { pmt = ((b[q + 2] & 0x1f) << 8) | (b[q + 3] & 0xff); break; }
+                    }
+                    if (pmt >= 0) break;
+                }
+                if (pass == 1 && pid == pmt && (b[p] & 0xff) == 2) {
+                    int secLen = ((b[p + 1] & 0x0f) << 8) | (b[p + 2] & 0xff);
+                    int pil = ((b[p + 10] & 0x0f) << 8) | (b[p + 11] & 0xff);
+                    int q = p + 12 + pil, end = p + 3 + secLen - 4;
+                    while (q + 5 <= end) {
+                        int st = b[q] & 0xff, esl = ((b[q + 3] & 0x0f) << 8) | (b[q + 4] & 0xff);
+                        String k;
+                        switch (st) {
+                            case 0x1b: k = "صورة H.264"; break; case 0x24: k = "صورة HEVC"; break;
+                            case 0x0f: k = "صوت AAC"; break; case 0x11: k = "صوت AAC-LATM"; break;
+                            case 0x03: case 0x04: k = "صوت MP3"; break; case 0x81: k = "صوت AC-3"; break; case 0x87: k = "صوت E-AC-3"; break;
+                            case 0x82: case 0x85: case 0x86: k = "صوت DTS"; break;
+                            case 0x06: {
+                                k = "بيانات 0x06";
+                                for (int d = q + 5; d + 2 <= q + 5 + esl; d += 2 + (b[d + 1] & 0xff)) {
+                                    int tag = b[d] & 0xff;
+                                    if (tag == 0x6a) k = "صوت AC-3"; else if (tag == 0x7a) k = "صوت E-AC-3"; else if (tag == 0x7b) k = "صوت DTS"; else if (tag == 0x7f) k = "صوت (extension)";
+                                    else if (tag == 0x05 && d + 6 <= q + 5 + esl) k = "نوع " + new String(b, d + 2, 4, "ISO-8859-1");
+                                }
+                                break;
+                            }
+                            default: k = "نوع 0x" + Integer.toHexString(st);
+                        }
+                        if (out.length() > 0) out.append("\n");
+                        out.append("• ").append(k);
+                        q += 5 + esl;
+                    }
+                    return out.toString();
+                }
+            }
+        } catch (Exception e) { return "ما قدرت أقراه"; }
+        return out.length() > 0 ? out.toString() : "ما لقيت جدول القنوات";
+    }
+
+    /** ℹ️ what's in the file: tracks Android sees + (for .ts) what the file itself says. */
+    void fileInfo(Uri u, File f, String name) {
+        StringBuilder m = new StringBuilder();
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        try {
+            if (f != null) ex.setDataSource(f.getPath()); else ex.setDataSource(this, u, null);
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                android.media.MediaFormat mf = ex.getTrackFormat(i);
+                String mm = mf.getString(android.media.MediaFormat.KEY_MIME);
+                m.append("• ").append(mm);
+                if (mm != null && mm.startsWith("audio/")) m.append(Why.canPlay(mf) ? " ✅ يشتغل" : " ❌ ما يشتغل بتلفونك");
+                m.append("\n");
+            }
+        } catch (Exception e) { m.append("ما قدرت أقراه\n"); }
+        finally { ex.release(); }
+        if (f != null && name.toLowerCase(Locale.ROOT).endsWith(".ts")) m.append("\nداخل الملف:\n").append(tsStreams(f));
+        msg("ℹ️ " + name, "التلفون يشوف:\n" + m);
     }
 
     /** Sound track type, for him to tell me (AC-3 vs E-AC-3 need different decoders). */
