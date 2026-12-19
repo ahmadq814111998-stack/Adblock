@@ -2492,7 +2492,7 @@ public class BrowserActivity extends Activity {
                 String m = mf.getString(android.media.MediaFormat.KEY_MIME);
                 if (m == null) continue;
                 if (m.startsWith("video/")) v = 1;
-                if (m.startsWith("audio/")) a = 1;
+                if (m.startsWith("audio/") && Why.canPlay(mf)) a = 1;   // an AC-3 track the phone can't decode = no sound for him
                 if (mf.containsKey(android.media.MediaFormat.KEY_DURATION)) d = Math.max(d, mf.getLong(android.media.MediaFormat.KEY_DURATION) / 1000);
             }
         } catch (Exception e) { v = -1; }
@@ -2521,9 +2521,14 @@ public class BrowserActivity extends Activity {
                     Object[] it = g.get(k);
                     long[] in = avInfo((Uri) it[1], (File) it[3]);
                     info[k] = in;
-                    long score = (in[0] == 1 ? 4L : 0) * 1000000000000L + (in[1] == 1 ? 2L : 0) * 1000000000000L + in[2] * 1000L + ((Long) it[2]) / 1000000L;
+                    // sound that plays beats everything; then picture; then .mp4 over .ts; then length / size
+                    boolean mp4 = ((String) it[0]).toLowerCase(Locale.ROOT).endsWith(".mp4");
+                    long score = (in[1] == 1 ? 8L : 0) * 1000000000000L + (in[0] == 1 ? 4L : 0) * 1000000000000L + (mp4 ? 1000000000000L : 0) + in[2] * 1000L + ((Long) it[2]) / 1000000L;
                     if (score > bestScore) { bestScore = score; best = it; }
                 }
+                boolean unsure = false;
+                for (long[] in : info) if (in[0] < 0) unsure = true;
+                if (unsure && g.size() > 1) continue;   // couldn't read one of them: delete nothing here
                 for (int k = 0; k < g.size(); k++) {
                     Object[] it = g.get(k);
                     if (it == best) { if (info[k][0] == 1 && info[k][1] == 0) silent.add(String.valueOf(e.getKey())); continue; }
