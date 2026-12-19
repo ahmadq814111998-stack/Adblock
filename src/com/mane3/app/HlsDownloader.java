@@ -233,6 +233,11 @@ public class HlsDownloader {
         }
     }
 
+    static void pipeFile(File f, OutputStream out) throws IOException {
+        try (InputStream in = new FileInputStream(f)) { byte[] b = new byte[1 << 16]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); }
+        finally { out.close(); }
+    }
+
     static int track(android.media.MediaExtractor ex, String kind) {
         for (int i = 0; i < ex.getTrackCount(); i++) {
             String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
@@ -241,39 +246,65 @@ public class HlsDownloader {
         return -1;
     }
 
-    /** Joins picture + sound into one MP4 (MediaMuxer, no re-encoding). */
+    /** Joins picture + sound into one MP4 (MediaMuxer, no re-encoding). af may be the same file as vf (.ts → .mp4)
+     *  or null (picture only). Timestamps are rebuilt per track so jumps between HLS pieces don't make phones
+     *  drop the sound (VLC copes with them, the phone's player doesn't). */
     static void mux(File vf, File af, FileDescriptor fd, String path) throws Exception {
-        android.media.MediaExtractor ve = new android.media.MediaExtractor(), ae = new android.media.MediaExtractor();
+        android.media.MediaExtractor ve = new android.media.MediaExtractor(), ae = af != null ? new android.media.MediaExtractor() : null;
         android.media.MediaMuxer mx = null;
         try {
-            ve.setDataSource(vf.getPath()); ae.setDataSource(af.getPath());
-            int vt = track(ve, "video/"), at = track(ae, "audio/");
+            ve.setDataSource(vf.getPath()); if (ae != null) ae.setDataSource(af.getPath());
+            int vt = track(ve, "video/"), at = ae != null ? track(ae, "audio/") : -1;
             if (vt < 0) throw new IOException("ما لقيت صورة بالفيديو");
-            if (at < 0) throw new IOException("ما لقيت صوت");
-            ve.selectTrack(vt); ae.selectTrack(at);
+            if (ae != null && at < 0) { if (af.equals(vf)) { ae.release(); ae = null; } else throw new IOException("ما لقيت صوت"); }
+            ve.selectTrack(vt); if (ae != null) ae.selectTrack(at);
             mx = fd != null ? new android.media.MediaMuxer(fd, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                             : new android.media.MediaMuxer(path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = mx.addTrack(ae.getTrackFormat(at));
+            int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = ae != null ? mx.addTrack(ae.getTrackFormat(at)) : -1;
             mx.start();
             java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
             android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
-            long off = Math.min(Math.max(0, ve.getSampleTime()), Math.max(0, ae.getSampleTime()));
-            boolean vDone = false, aDone = false;
+            long[] lastIn = {Long.MIN_VALUE, Long.MIN_VALUE}, lastOut = {0, 0}, prevO = {0, 0}, step = {33333, 21333};
+            long off = ae == null ? ve.getSampleTime() : Math.min(ve.getSampleTime(), ae.getSampleTime());
+            boolean vDone = false, aDone = ae == null;
+            long vOut = 0, aOut = 0;
             while (!vDone || !aDone) {
-                boolean useV = !vDone && (aDone || ve.getSampleTime() <= ae.getSampleTime());
+                boolean useV = !vDone && (aDone || vOut <= aOut);
                 android.media.MediaExtractor ex = useV ? ve : ae;
+                int k = useV ? 0 : 1;
                 int sz = ex.readSampleData(buf, 0);
                 if (sz < 0) { if (useV) vDone = true; else aDone = true; continue; }
-                long t = ex.getSampleTime() - off;
-                bi.set(0, sz, Math.max(0, t), (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                long t = ex.getSampleTime(), o;
+                if (lastIn[k] == Long.MIN_VALUE) { o = t - off; if (o < 0 || o > 5000000) o = 0; }   // keep the start gap between picture and sound
+                else {
+                    long d = t - lastIn[k];
+                    if (d > -2000000 && d < 2000000 && (d > 0 || useV)) { o = prevO[k] + d; if (d > 0 && d < 200000) step[k] = d; }   // normal (+ B-frame reorder)
+                    else o = lastOut[k] + step[k];                                                                          // a jump: carry on
+                }
+                if (o < 0) o = 0;
+                lastIn[k] = t; prevO[k] = o; lastOut[k] = Math.max(lastOut[k], o);
+                if (useV) vOut = o; else aOut = o;
+                bi.set(0, sz, o, (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 mx.writeSampleData(useV ? mv : ma, buf, bi);
                 ex.advance();
             }
             mx.stop();
         } finally {
             try { if (mx != null) mx.release(); } catch (Exception ignored) {}
-            ve.release(); ae.release();
+            ve.release(); if (ae != null) ae.release();
         }
+    }
+
+    /** A saved .ts → .mp4 next to it (same name). Returns the new file; the .ts is deleted only if it worked. */
+    public static File tsToMp4(File ts) throws Exception {
+        String n = ts.getName();
+        File out = FastDownloader.unique(ts.getParentFile(), (n.toLowerCase(Locale.ROOT).endsWith(".ts") ? n.substring(0, n.length() - 3) : n) + ".mp4");
+        try { mux(ts, ts, null, out.getPath()); }
+        catch (Exception e) { out.delete(); throw e; }
+        if (out.length() < ts.length() / 3) { out.delete(); throw new IOException("التحويل ما كمل"); }
+        out.setLastModified(ts.lastModified());
+        ts.delete();
+        return out;
     }
 
     @SuppressWarnings("unchecked")
@@ -287,7 +318,9 @@ public class HlsDownloader {
         List<String> aSegs = (List<String>) pn[3];
         boolean sep = aSegs != null && Build.VERSION.SDK_INT >= 26;
 
-        boolean mp4 = sep || init != null || segs.get(0).toLowerCase(Locale.ROOT).matches(".*\\.(m4s|mp4)(\\?.*)?$");
+        boolean fmp4 = init != null || segs.get(0).toLowerCase(Locale.ROOT).matches(".*\\.(m4s|mp4)(\\?.*)?$");
+        boolean remux = !sep && !fmp4 && Build.VERSION.SDK_INT >= 26;   // .ts pieces → one clean .mp4 (phones drop the sound of joined .ts)
+        boolean mp4 = sep || fmp4 || remux;
         String[] sp = FastDownloader.split(title == null ? "" : title); String folder = sp[0];
         String name = (sp[1].trim().isEmpty() ? "video" : sp[1].trim()).replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ");
         if (name.length() > 80) name = name.substring(0, 80);
@@ -330,6 +363,18 @@ public class HlsDownloader {
                 nb.setProgress(0, 0, true).setContentText("🔧 أركّب الصوت على الصورة…"); nm.notify(nid, nb.build());
                 if (uri != null) { pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw"); mux(vTmp, aTmp, pfd.getFileDescriptor(), null); pfd.close(); pfd = null; }
                 else mux(vTmp, aTmp, null, file.getPath());
+            } else if (remux) {
+                OutputStream vo = new BufferedOutputStream(new FileOutputStream(vTmp), 1 << 20);
+                try { pull(init, segs, vo, h, pool, done, total, bytes, t0, nb, nm, nid, ""); } finally { vo.close(); }
+                nb.setProgress(0, 0, true).setContentText("🔧 أرتّب الملف (MP4)…"); nm.notify(nid, nb.build());
+                try {
+                    if (uri != null) { pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw"); mux(vTmp, vTmp, pfd.getFileDescriptor(), null); pfd.close(); pfd = null; }
+                    else mux(vTmp, vTmp, null, file.getPath());
+                } catch (Exception me) {   // couldn't: keep the raw stream (VLC plays it)
+                    try { if (pfd != null) pfd.close(); } catch (Exception ignored) {} pfd = null;
+                    out = uri != null ? ctx.getContentResolver().openOutputStream(uri, "wt") : new FileOutputStream(file);
+                    pipeFile(vTmp, out); out = null;
+                }
             } else {
                 out = uri != null ? ctx.getContentResolver().openOutputStream(uri) : new FileOutputStream(file);
                 pull(init, segs, out, h, pool, done, total, bytes, t0, nb, nm, nid, "");

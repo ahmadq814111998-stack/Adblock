@@ -2214,14 +2214,16 @@ public class BrowserActivity extends Activity {
         if (in != null) for (File f : in) if (f.isFile() && !f.getName().startsWith(".")) l.add(f);
         if (l.isEmpty()) { dir.delete(); vaultList(); return; }
         Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
+        final List<File> tss = new ArrayList<>();
+        for (File f : l) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".ts")) tss.add(f);
         String[] items = new String[l.size() + 3];
-        items[0] = "▶️ شغّلها كلها بالترتيب";
+        items[0] = tss.isEmpty() ? "▶️ شغّلها كلها بالترتيب" : "🔧 صلّح صوت الحلقات (" + tss.size() + " ملف .ts)";
         items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
         items[2] = "🔓 طلّع المسلسل كله للتنزيلات";
         for (int k = 0; k < l.size(); k++) items[k + 3] = vaultRow(l.get(k));
         new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")" + epBusy(dir.getName()))
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                if (w == 0) playFiles(l, 0);
+                if (w == 0) { if (tss.isEmpty()) playFiles(l, 0); else fixTs(tss, new Runnable() { public void run() { vaultSeries(dir); } }); }
                 else if (w == 1) {
                     List<Object[]> it = new ArrayList<>();
                     for (final File f : l) it.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f, new Runnable() { public void run() { f.delete(); } }});
@@ -2406,7 +2408,35 @@ public class BrowserActivity extends Activity {
     /** ▶️: our player, unless the sound only plays in VLC — then VLC (or tell him to get it). */
     boolean vlcAll() { return getSharedPreferences("b", 0).getBoolean("vlcall", false) && vlcHere(); }
 
+    /** .ts files (joined HLS pieces) play silent in the phone's player: rewrite them as .mp4 once, in place. */
+    void fixTs(final List<File> l, final Runnable after) {
+        final AlertDialog pd = new AlertDialog.Builder(this).setTitle("🔧 أصلّح الصوت").setMessage("أحوّل " + l.size() + " ملف لـMP4…\n(مرة وحدة بس، دقيقة لكل حلقة تقريباً)").setCancelable(false).show();
+        new Thread(new Runnable() { public void run() {
+            int ok = 0; String err = null;
+            for (int i = 0; i < l.size(); i++) {
+                final int k = i;
+                runOnUiThread(new Runnable() { public void run() { pd.setMessage("أحوّل " + (k + 1) + " من " + l.size() + "…\n" + l.get(k).getName()); } });
+                try { HlsDownloader.tsToMp4(l.get(i)); ok++; } catch (Exception e) { err = e.getMessage(); }
+            }
+            final int fo = ok; final String fe = err;
+            runOnUiThread(new Runnable() { public void run() {
+                try { pd.dismiss(); } catch (Exception ignored) {}
+                toast(fo > 0 ? "🔧 تصلّح " + fo + " ملف ✅" : "ما قدرت أصلّحه" + (fe != null ? ": " + fe : ""));
+                if (after != null) after.run();
+            } });
+        }}).start();
+    }
+
     void smartPlay(final Uri u, final File f, final String name, final Runnable next) {
+        if (f != null && name.toLowerCase(Locale.ROOT).endsWith(".ts") && Build.VERSION.SDK_INT >= 18) {
+            final File parent = f.getParentFile();
+            final String base = name.substring(0, name.length() - 3);
+            fixTs(Collections.singletonList(f), new Runnable() { public void run() {
+                File m = new File(parent, base + ".mp4");
+                if (m.isFile()) playLocal(Uri.fromFile(m), m.getName(), next); else playLocal(u, name, next);
+            } });
+            return;
+        }
         final Uri share = f != null ? VaultProvider.uriFor(f) : u;
         if (vlcAll()) { openOther(share, name, true); return; }   // he wants everything in VLC
         if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
