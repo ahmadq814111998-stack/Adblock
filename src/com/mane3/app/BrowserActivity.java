@@ -2113,6 +2113,19 @@ public class BrowserActivity extends Activity {
         final int oldOr = getRequestedOrientation();
         final String key = "lp:" + name;
         final android.media.MediaPlayer[] mpRef = {null};
+        // Android jumps to the key frame BEFORE the target by default; with far-apart key frames "+10" landed on
+        // the same spot again. SEEK_CLOSEST goes to the exact time (Android 8+); taps in a row add up.
+        final long[] want = {-1, 0};
+        class Seeker { void go(int ms) {
+            ms = Math.max(0, ms);
+            want[0] = ms; want[1] = System.currentTimeMillis();
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && mpRef[0] != null) mpRef[0].seekTo((long) ms, android.media.MediaPlayer.SEEK_CLOSEST);
+                else vv.seekTo(ms);
+            } catch (Exception e) { try { vv.seekTo(ms); } catch (Exception ignored) {} }
+        }
+        int now() { return want[0] >= 0 && System.currentTimeMillis() - want[1] < 1500 ? (int) want[0] : vv.getCurrentPosition(); } }
+        final Seeker seek = new Seeker();
         final float[] speed = {1f};
         final boolean[] locked = {false}, shown = {true};
         // ---- controls (our own: bigger buttons, lock, speed, skip intro, next episode, swipe for light / sound)
@@ -2190,7 +2203,7 @@ public class BrowserActivity extends Activity {
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean user) { if (user) { tNow.setText(tfmt(p / 1000.0)); } }
             public void onStartTrackingTouch(SeekBar s) { h.removeCallbacks(autoHide); }
-            public void onStopTrackingTouch(SeekBar s) { vv.seekTo(s.getProgress()); h.postDelayed(autoHide, 3500); }
+            public void onStopTrackingTouch(SeekBar s) { seek.go(s.getProgress()); h.postDelayed(autoHide, 3500); }
         });
         final Runnable applySpeed = new Runnable() { public void run() {
             try { if (Build.VERSION.SDK_INT >= 23 && mpRef[0] != null) mpRef[0].setPlaybackParams(mpRef[0].getPlaybackParams().setSpeed(speed[0])); } catch (Exception e) { }
@@ -2211,7 +2224,7 @@ public class BrowserActivity extends Activity {
         }});
         final View.OnClickListener seekBy = new View.OnClickListener() { public void onClick(View v) {
             int d = (Integer) v.getTag();
-            vv.seekTo(Math.max(0, vv.getCurrentPosition() + d)); showCtl.run();
+            seek.go(seek.now() + d); showCtl.run();
         }};
         back10.setOnClickListener(seekBy); fwd10.setOnClickListener(seekBy);
         pp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (vv.isPlaying()) vv.pause(); else vv.start(); showCtl.run(); } });
@@ -2225,7 +2238,7 @@ public class BrowserActivity extends Activity {
         }});
         intro.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
             int skip = introFor(pageHost) > 0 ? (int) (introFor(pageHost) * 1000) : 85000;
-            vv.seekTo(Math.min(Math.max(0, vv.getDuration() - 5000), vv.getCurrentPosition() + skip));
+            seek.go(Math.min(Math.max(0, vv.getDuration() - 5000), seek.now() + skip));
             hint.setText("⏩ +" + (skip / 1000) + " ث"); hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 900);
             showCtl.run();
         }});
@@ -2252,8 +2265,8 @@ public class BrowserActivity extends Activity {
             @Override public boolean onDoubleTap(android.view.MotionEvent e) {
                 if (locked[0]) return true;
                 float w = box.getWidth();
-                if (e.getX() < w / 3) { vv.seekTo(Math.max(0, vv.getCurrentPosition() - 10000)); hint.setText("« 10-"); }
-                else if (e.getX() > w * 2 / 3) { vv.seekTo(vv.getCurrentPosition() + 10000); hint.setText("+10 »"); }
+                if (e.getX() < w / 3) { seek.go(seek.now() - 10000); hint.setText("« 10-"); }
+                else if (e.getX() > w * 2 / 3) { seek.go(seek.now() + 10000); hint.setText("+10 »"); }
                 else { if (vv.isPlaying()) vv.pause(); else vv.start(); hint.setText(vv.isPlaying() ? "▶️" : "⏸"); }
                 hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 700);
                 return true;
