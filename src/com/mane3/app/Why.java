@@ -110,7 +110,7 @@ public class Why extends BroadcastReceiver {
                 if (m.startsWith("audio/") && canPlay(ex.getTrackFormat(i))) audio = true;
             }
             boolean vlc = false; try { c.getPackageManager().getPackageInfo("org.videolan.vlc", 0); vlc = true; } catch (Exception ignored) {}
-            if (video && !audio && vlc && hasAnyAudio(ex) && c.getSharedPreferences("b", 0).getBoolean("vlcall", false)) return false;   // AC-3 sound and he uses VLC: keep it
+            if (video && !audio && vlc && hasAnyAudio(ex)) return false;   // AC-3 sound and he uses VLC: keep it
             if (video && !audio && episode) return true;
             if (video && !audio) notifyFail(c, "🔇 " + name, "نزلت بس صوتها ما يشتغل بتلفونك (يا ما فيها صوت، يا صوتها نوع AC-3 ما يشتغل عندك).\n👈 احذفها، وبصفحة الحلقة اختار سيرفر مشاهدة ثاني (مثل Streamtape أو Mixdrop أو UpDown)، شغّله واضغط 📥 ← «الفيديو اللي شغّال».");
         } catch (Exception ignored) {

@@ -2313,7 +2313,7 @@ public class BrowserActivity extends Activity {
         final Uri share = f != null ? VaultProvider.uriFor(f) : u;
         if (vlcAll()) { openOther(share, name, true); return; }   // he wants everything in VLC
         if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
-        if (vlcAll()) { openOther(share, name, true); return; }
+        if (vlcHere()) { toast("🎬 صوتها يشتغل بـVLC • أفتحها فيه من الخزنة على طول"); openOther(share, name, true); return; }
         new AlertDialog.Builder(this).setTitle("🔇 صوتها ما يشتغل هني")
             .setMessage("صوت هالفيديو نوعه (AC-3) ما يشتغل بتلفونك. غالباً من سيرفر VideoTube.\n👈 احذفه ونزّله مرة ثانية من سيرفر UpDown أو Mixdrop أو Streamtape، وبيشتغل بصوت.")
             .setPositiveButton("شغّل بدون صوت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ playLocal(u, name, next); }})
