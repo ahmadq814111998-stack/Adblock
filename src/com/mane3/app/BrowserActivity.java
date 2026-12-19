@@ -2297,6 +2297,25 @@ public class BrowserActivity extends Activity {
         finally { ex.release(); }
     }
 
+    /** Sound track type, for him to tell me (AC-3 vs E-AC-3 need different decoders). */
+    String soundKind(Uri u, File f) {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        try {
+            if (f != null) ex.setDataSource(f.getPath()); else ex.setDataSource(this, u, null);
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                android.media.MediaFormat mf = ex.getTrackFormat(i);
+                String m = mf.getString(android.media.MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    String k = m.equals("audio/ac3") ? "AC-3" : m.equals("audio/eac3") ? "E-AC-3" : m.equals("audio/eac3-joc") ? "E-AC-3 Atmos" : m.substring(6).toUpperCase(Locale.ROOT);
+                    int ch = mf.containsKey(android.media.MediaFormat.KEY_CHANNEL_COUNT) ? mf.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) : 0;
+                    return k + (ch > 0 ? " • " + ch + " قنوات" : "");
+                }
+            }
+        } catch (Exception e) { }
+        finally { ex.release(); }
+        return "?";
+    }
+
     /** Opens the file in another app (VLC first if asked). Vault files go through our VaultProvider. */
     void openOther(Uri u, String name, boolean vlcOnly) {
         try {
@@ -2313,9 +2332,10 @@ public class BrowserActivity extends Activity {
         final Uri share = f != null ? VaultProvider.uriFor(f) : u;
         if (vlcAll()) { openOther(share, name, true); return; }   // he wants everything in VLC
         if (!soundNeedsVlc(u, f)) { playLocal(u, name, next); return; }
-        if (vlcHere()) { toast("🎬 صوتها يشتغل بـVLC • أفتحها فيه من الخزنة على طول"); openOther(share, name, true); return; }
+        final String kind = soundKind(u, f);
+        if (vlcHere()) { toast("🎬 صوتها " + kind + " • أفتحها بـVLC"); openOther(share, name, true); return; }
         new AlertDialog.Builder(this).setTitle("🔇 صوتها ما يشتغل هني")
-            .setMessage("صوت هالفيديو نوعه (AC-3) ما يشتغل بتلفونك. غالباً من سيرفر VideoTube.\n👈 احذفه ونزّله مرة ثانية من سيرفر UpDown أو Mixdrop أو Streamtape، وبيشتغل بصوت.")
+            .setMessage("نوع الصوت: " + kind + "\nهالنوع ما يشتغل بتلفونك. غالباً من سيرفر VideoTube.\n👈 احذفه ونزّله مرة ثانية من سيرفر UpDown أو Mixdrop أو Streamtape، وبيشتغل بصوت.")
             .setPositiveButton("شغّل بدون صوت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ playLocal(u, name, next); }})
             .setNegativeButton("إلغاء", null).show();
     }

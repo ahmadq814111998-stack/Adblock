@@ -1,6 +1,6 @@
 {
-  "versionCode": 83,
-  "versionName": "11.7",
-  "notes": "🔒🎬 الخزنة وVLC: حلقات الخزنة اللي صوتها يحتاج VLC تنفتح فيه على طول من الخزنة بدون ما تطلّعها، وباقي الحلقات بمشغّل مانع. وفي زر «🎬 افتح بـVLC» لكل حلقة بالخزنة.",
+  "versionCode": 84,
+  "versionName": "11.8",
+  "notes": "ℹ️ لما تشغّل حلقة صوتها ما يشتغل بالتلفون، مانع يكتب لك نوع الصوت (AC-3 أو E-AC-3) — أحتاجه عشان أسوي مشغّل مانع يشغّلها بصوت.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }
