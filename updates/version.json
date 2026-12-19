@@ -1,6 +1,6 @@
 {
-  "versionCode": 101,
-  "versionName": "13.5",
-  "notes": "⬆️ التحديث صار أسهل: أول ما تفتح المتصفح، إذا في نسخة جديدة يطلع لك شريط أخضر «اضغط وحدّث»، ويوصل التحديث على طول بدون ما تنطر.",
+  "versionCode": 102,
+  "versionName": "13.6",
+  "notes": "⚡ التحديث يوصلك أسرع: يتأكد كل ما تفتح مانع أو ترجع له، وبالخلفية كل ٣ ساعات بدل ١٢.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

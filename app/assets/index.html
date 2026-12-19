@@ -440,6 +440,7 @@ var _r=refresh;refresh=function(){_r();try{if(cur==='dns')renderSch();else schEd
   '<div class="row"><div class="t"><b>🌐 قفّل متصفح مانع</b><span>يطلب البصمة أو الرقم لما تفتحه</span></div><div class="sw'+(M.browserLock()?' on':'')+'" onclick="lockOpt(\'br\')"></div></div>'):''}catch(e){}};
 refresh();setInterval(refresh,1500);
 M.checkUpdate(false);
+document.addEventListener('visibilitychange',function(){if(!document.hidden){try{M.checkUpdate(false)}catch(e){}setTimeout(refresh,2500)}});
 if(M.firstRun())M.updateAll();
 
 // 🎣 link check

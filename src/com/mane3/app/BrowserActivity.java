@@ -2324,7 +2324,7 @@ public class BrowserActivity extends Activity {
     // ---------- ⬆️ updates from inside the browser: a bar when there's a new version, one tap installs ----------
     void updateCheck() {
         final android.content.SharedPreferences m = getSharedPreferences("m", 0);
-        if (System.currentTimeMillis() - m.getLong("updCheckB", 0) < 3 * 3600000L && !"available".equals(Updater.state)) return;
+        if (System.currentTimeMillis() - m.getLong("updCheckB", 0) < 2 * 60000L && !"available".equals(Updater.state)) return;
         m.edit().putLong("updCheckB", System.currentTimeMillis()).apply();
         new Thread(new Runnable() { public void run() {
             if (!"available".equals(Updater.state)) Updater.check(BrowserActivity.this);
@@ -4952,7 +4952,7 @@ public class BrowserActivity extends Activity {
             }}).show();
     }
 
-    @Override protected void onResume() { super.onResume(); if (!Sync.code(this).isEmpty()) Sync.serve(this, syncWatched); resumedNow = true; web.onResume(); web.evaluateJavascript("window.__cmd&&__cmd('bgstate',0)", null); checkLock(); }
+    @Override protected void onResume() { super.onResume(); if (!Sync.code(this).isEmpty()) Sync.serve(this, syncWatched); resumedNow = true; web.onResume(); web.evaluateJavascript("window.__cmd&&__cmd('bgstate',0)", null); checkLock(); try { updateCheck(); } catch (Throwable ignored) {} }
 
     @Override protected void onStop() {
         super.onStop();

@@ -184,7 +184,7 @@ public class AdVpn extends VpnService implements Runnable {
     void chores() {
         final SharedPreferences sp = getSharedPreferences("m", 0);
         long now = System.currentTimeMillis();
-        if (now - sp.getLong("updCheck", 0) > 12 * 3600 * 1000L) {
+        if (now - sp.getLong("updCheck", 0) > 3 * 3600 * 1000L) {
             Updater.check(this);
             if ("available".equals(Updater.state) && !Updater.latestName.equals(sp.getString("updNotified", ""))) {
                 sp.edit().putString("updNotified", Updater.latestName).apply();

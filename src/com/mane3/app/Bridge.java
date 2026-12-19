@@ -700,7 +700,7 @@ public class Bridge {
     }
     @JavascriptInterface public void checkUpdate(boolean force) {
         long last = p().getLong("updCheck", 0);
-        if (!force && System.currentTimeMillis() - last < 6 * 3600 * 1000L) return;
+        if (!force && System.currentTimeMillis() - last < 2 * 60 * 1000L) return;
         new Thread(new Runnable() { public void run() { Updater.check(c); a.js("refresh()"); } }).start();
     }
     @JavascriptInterface public void doUpdate() {
