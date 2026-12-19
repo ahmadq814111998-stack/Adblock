@@ -64,16 +64,72 @@ public class FastDownloader {
         }});
     }
 
-    static List<Map<String, String>> variants(String url, Map<String, String> h) {
+    // What the real player sent: url → {Referer, Origin}; and the player frames (iframes) seen lately.
+    static final LinkedHashMap<String, String[]> SENT = new LinkedHashMap<String, String[]>(64, 0.75f, true) {
+        protected boolean removeEldestEntry(Map.Entry<String, String[]> e) { return size() > 500; } };
+    static final LinkedList<String> FRAMES = new LinkedList<>();
+
+    static String hv(Map<String, String> h, String k) {
+        if (h == null) return null;
+        String v = h.get(k); if (v == null) v = h.get(k.toLowerCase(Locale.ROOT));
+        return v;
+    }
+
+    public static void note(String url, Map<String, String> rh) {
+        String r = hv(rh, "Referer"), o = hv(rh, "Origin");
+        if (r == null && o == null) return;
+        synchronized (SENT) { SENT.put(url, new String[]{r, o}); }
+    }
+
+    public static void noteFrame(String url) {
+        synchronized (FRAMES) { FRAMES.remove(url); FRAMES.addFirst(url); while (FRAMES.size() > 12) FRAMES.removeLast(); }
+    }
+
+    static List<Map<String, String>> variants(String url, Map<String, String> h0) {
+        Map<String, String> h = new HashMap<>(h0);
         List<Map<String, String>> l = new ArrayList<>();
+        String[] sent; synchronized (SENT) { sent = SENT.get(url); }
+        if (sent == null) {   // segments / same file with another token: match by host
+            try { String host = new URL(url).getHost();
+                synchronized (SENT) { for (Map.Entry<String, String[]> e : SENT.entrySet()) if (host.equals(new URL(e.getKey()).getHost())) sent = e.getValue(); }
+            } catch (Exception ignored) {}
+        }
+        if (sent != null) {
+            Map<String, String> x = new HashMap<>(h); x.remove("Origin"); x.remove("Referer");
+            if (sent[0] != null) x.put("Referer", sent[0]);
+            if (sent[1] != null) x.put("Origin", sent[1]);
+            l.add(x);
+        }
         Map<String, String> a = new HashMap<>(h); a.remove("Origin"); l.add(a);
         if (h.containsKey("Origin")) l.add(h);
+        List<String> fr; synchronized (FRAMES) { fr = new ArrayList<>(FRAMES); }
+        for (int i = 0; i < Math.min(6, fr.size()); i++) {
+            Map<String, String> b = new HashMap<>(a); b.put("Referer", fr.get(i)); l.add(b);
+            try { URL fu = new URL(fr.get(i));
+                Map<String, String> b2 = new HashMap<>(a); b2.put("Referer", fu.getProtocol() + "://" + fu.getHost() + "/"); b2.put("Origin", fu.getProtocol() + "://" + fu.getHost()); l.add(b2);
+            } catch (Exception ignored) {}
+        }
         try {
             URL u = new URL(url);
             Map<String, String> b = new HashMap<>(a); b.put("Referer", u.getProtocol() + "://" + u.getHost() + "/"); l.add(b);
         } catch (Exception ignored) {}
         Map<String, String> c = new HashMap<>(a); c.remove("Referer"); l.add(c);
         return l;
+    }
+
+    /** Which headers the server accepts (plain GET of the first byte). null = none got past 4xx. */
+    static Map<String, String> pick(String url, Map<String, String> h) {
+        for (Map<String, String> v : variants(url, h)) {
+            HttpURLConnection c = null;
+            try {
+                c = open(url, v, 0, 0);
+                int code = c.getResponseCode();
+                if (code < 400 || code == 416) return v;
+                if (code < 400 || code >= 500) return null;
+            } catch (IOException e) { return null; }
+            finally { if (c != null) c.disconnect(); }
+        }
+        return null;
     }
 
     static HttpURLConnection open(String u, Map<String, String> h, long from, long to) throws IOException {

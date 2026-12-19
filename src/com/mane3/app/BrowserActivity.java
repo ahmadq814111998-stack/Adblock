@@ -1299,9 +1299,11 @@ public class BrowserActivity extends Activity {
                 }
                 if (!r.isForMainFrame() && "GET".equals(r.getMethod()) && host != null) {
                     Map<String, String> rh = r.getRequestHeaders();
+                    FastDownloader.note(u.toString(), rh);
                     String acc = rh == null ? null : rh.get("Accept");
                     if (acc == null && rh != null) acc = rh.get("accept");
                     boolean known = frameSet.contains(noFrag(u.toString()));
+                    if (acc != null && acc.startsWith("text/html")) FastDownloader.noteFrame(u.toString());
                     if (((acc != null && acc.startsWith("text/html")) || known) && !skipFrame(u.toString())) {
                         WebResourceResponse fr = frame(u.toString(), rh);
                         if (fr != null) return fr;
@@ -2465,8 +2467,10 @@ public class BrowserActivity extends Activity {
                     if (Filters.shouldBlock(u.toString(), host, grabSite, reqType(r, p))) return stub(u, r);
                     if ("GET".equals(r.getMethod())) {
                         Map<String, String> rh = r.getRequestHeaders();
+                        FastDownloader.note(u.toString(), rh);
                         String acc = rh == null ? null : rh.get("Accept");
                         if (acc == null && rh != null) acc = rh.get("accept");
+                        if (acc != null && acc.startsWith("text/html")) FastDownloader.noteFrame(u.toString());
                         if (((acc != null && acc.startsWith("text/html")) || frameSet.contains(noFrag(u.toString()))) && !skipFrame(u.toString())) {
                             WebResourceResponse fr = frame(u.toString(), rh);
                             if (fr != null) return fr;

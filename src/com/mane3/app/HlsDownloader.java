@@ -118,6 +118,8 @@ public class HlsDownloader {
 
     @SuppressWarnings("unchecked")
     static String run(Context ctx, String url, String title, Map<String, String> h) throws Exception {
+        Map<String, String> ok = FastDownloader.pick(url, h);   // the headers the player really used (403 otherwise)
+        if (ok != null) h = ok;
         Object[] pn = plan(url, h);
         String init = (String) pn[0];
         List<String> segs = (List<String>) pn[1];
