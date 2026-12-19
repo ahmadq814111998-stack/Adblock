@@ -34,6 +34,7 @@ import android.widget.*;
 import org.json.JSONArray;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.util.*;
 
 public class BrowserActivity extends Activity {
@@ -1657,8 +1658,8 @@ public class BrowserActivity extends Activity {
             final List<String[]> eps = parseEps(v);
             if (eps.size() < 2) { downloadOne(); return; }
             new AlertDialog.Builder(BrowserActivity.this).setTitle("📥 التحميل")
-                .setItems(new String[]{"🎬 الفيديو اللي شغّال", "📚 كل الحلقات دفعة وحدة (" + eps.size() + ")"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                    if (w == 0) downloadOne(); else episodesDialog(eps);
+                .setItems(new String[]{"🎬 الفيديو اللي شغّال", "📚 كل الحلقات دفعة وحدة (" + eps.size() + ")", "📂 فيديوهاتي"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    if (w == 0) downloadOne(); else if (w == 1) episodesDialog(eps); else openDownloads();
                 }}).show();
         }});
     }
@@ -1726,7 +1727,7 @@ public class BrowserActivity extends Activity {
             items[k] = kind + "  " + name;
         }
         if (more) items[l.size()] = "👀 أظهر الدعايات بعد (" + hidden + ")";
-        items[items.length - 1] = "📂 افتح التحميلات";
+        items[items.length - 1] = "📂 فيديوهاتي";
         new AlertDialog.Builder(BrowserActivity.this).setTitle("📥 الفيديوهات في الصفحة (" + l.size() + ")").setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
             if (w == l.size() + (more ? 1 : 0)) { openDownloads(); return; }
             if (more && w == l.size()) { mediaListDialog(true); return; }
@@ -1782,14 +1783,151 @@ public class BrowserActivity extends Activity {
             r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name);
             if (mime != null) r.setMimeType(mime);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            toast("📥 بدا التحميل: " + name);
+            toast("📥 بدا التحميل • تلقاه في ⋮ ← 📂 فيديوهاتي");
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
         }
     }
 
+    /** 📂 فيديوهاتي: everything saved in Download/Mane3 (DownloadManager + HLS/MediaStore + old files), newest first. */
     void openDownloads() {
-        try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception e) { toast("افتح «الملفات» ← التنزيلات ← Mane3"); }
+        final List<Object[]> l = savedFiles();
+        String[] items = new String[l.size() + 1];
+        items[0] = "📁 افتح المجلد في «الملفات»";
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
+        for (int k = 0; k < l.size(); k++) {
+            Object[] f = l.get(k);
+            String n = (String) f[0];
+            String ic = n.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|mov|ts|3gp)$") ? "🎬" : n.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|webp)$") ? "🖼️" : n.toLowerCase(Locale.ROOT).endsWith(".apk") ? "📦" : "📄";
+            long sz = (Long) f[2], dt = (Long) f[3];
+            items[k + 1] = ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
+        }
+        if (l.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي")
+                .setMessage("مكانها: التنزيلات ← Mane3\n\nما في شي محمّل للحين. شغّل فيديو واضغط 📥.")
+                .setNeutralButton("📁 افتح المجلد", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openFolder(); }})
+                .setNegativeButton("سكّر", null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي (" + l.size() + ") • التنزيلات ← Mane3")
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) openFolder(); else savedActions(l.get(w - 1));
+            }})
+            .setNegativeButton("سكّر", null).show();
+    }
+
+    static String mb(long b) {
+        if (b <= 0) return "—";
+        if (b < 1024 * 1024) return Math.max(1, b / 1024) + " KB";
+        double m = b / 1048576.0;
+        return m >= 1024 ? String.format(Locale.US, "%.1f GB", m / 1024) : String.format(Locale.US, m >= 100 ? "%.0f MB" : "%.1f MB", m);
+    }
+
+    /** {name, Uri, size, date ms, DownloadManager id or -1, File or null} */
+    List<Object[]> savedFiles() {
+        List<Object[]> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            android.database.Cursor c = dm.query(new DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL));
+            if (c != null) {
+                while (c.moveToNext()) {
+                    String lu = c.getString(c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI));
+                    if (lu == null || !Uri.decode(lu).contains("/Mane3/")) continue;
+                    long id = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_ID));
+                    String n = Uri.decode(lu); n = n.substring(n.lastIndexOf('/') + 1);
+                    if (lu.startsWith("file://") && !new File(Uri.parse(lu).getPath()).exists()) continue;
+                    Uri u = dm.getUriForDownloadedFile(id);
+                    if (u == null || !seen.add(n)) continue;
+                    out.add(new Object[]{n, u, c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)), c.getLong(c.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)), id, null});
+                }
+                c.close();
+            }
+        } catch (Exception e) { }
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                Uri base = Uri.parse("content://media/external/downloads");
+                android.database.Cursor c = getContentResolver().query(base, new String[]{"_id", "_display_name", "_size", "date_modified"},
+                    "relative_path LIKE ?", new String[]{"Download/Mane3%"}, null);
+                if (c != null) {
+                    while (c.moveToNext()) {
+                        String n = c.getString(1);
+                        if (n == null || !seen.add(n)) continue;
+                        out.add(new Object[]{n, android.content.ContentUris.withAppendedId(base, c.getLong(0)), c.getLong(2), c.getLong(3) * 1000L, -1L, null});
+                    }
+                    c.close();
+                }
+            } catch (Exception e) { }
+        }
+        try {
+            File[] fs = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3").listFiles();
+            if (fs != null) for (File f : fs) if (f.isFile() && seen.add(f.getName()))
+                out.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f.lastModified(), -1L, f});
+        } catch (Exception e) { }
+        Collections.sort(out, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return Long.compare((Long) b[3], (Long) a[3]); } });
+        return out;
+    }
+
+    String mimeOf(String n) {
+        String l = n.toLowerCase(Locale.ROOT);
+        if (l.endsWith(".ts")) return "video/mp2t";
+        String e = MimeTypeMap.getSingleton().getMimeTypeFromExtension(l.substring(l.lastIndexOf('.') + 1));
+        return e != null ? e : "*/*";
+    }
+
+    void savedActions(final Object[] f) {
+        final String n = (String) f[0];
+        new AlertDialog.Builder(this).setTitle(n)
+            .setItems(new String[]{"▶️ شغّل", "📤 شارك", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                Uri u = (Uri) f[1];
+                if (w == 0) {
+                    try {
+                        if (f[5] != null && Build.VERSION.SDK_INT >= 24) android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+                        startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, mimeOf(n)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                    } catch (Exception e) { toast("ما في برنامج يفتحه"); }
+                } else if (w == 1) {
+                    try {
+                        if (f[5] != null && Build.VERSION.SDK_INT >= 24) android.os.StrictMode.setVmPolicy(new android.os.StrictMode.VmPolicy.Builder().build());
+                        Intent i = new Intent(Intent.ACTION_SEND).setType(mimeOf(n)).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(i, "شارك"));
+                    } catch (Exception e) { toast("ما قدرت أشاركه"); }
+                } else {
+                    new AlertDialog.Builder(BrowserActivity.this).setTitle("🗑️ تحذفه؟").setMessage(n + "\n\nينحذف من التلفون نهائياً.")
+                        .setPositiveButton("احذف", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+                            boolean ok = false;
+                            try {
+                                long id = (Long) f[4];
+                                if (id >= 0) ok = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(id) > 0;
+                                else if (f[5] != null) ok = ((File) f[5]).delete();
+                                else ok = getContentResolver().delete((Uri) f[1], null, null) > 0;
+                            } catch (Exception e) { }
+                            toast(ok ? "🗑️ انحذف" : "ما قدرت أحذفه • احذفه من «الملفات»");
+                            openDownloads();
+                        }})
+                        .setNegativeButton("لا", null).show();
+                }
+            }}).show();
+    }
+
+    /** Opens Download/Mane3 in the phone's file manager; falls back to the Downloads app. */
+    void openFolder() {
+        String doc = "primary:" + Environment.DIRECTORY_DOWNLOADS + "/Mane3";
+        Uri tree = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", doc);
+        Intent[] tries = {
+            new Intent(Intent.ACTION_VIEW).setDataAndType(tree, "vnd.android.document/directory"),
+            new Intent(Intent.ACTION_VIEW).setDataAndType(tree, "resource/folder"),
+            new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+        };
+        for (Intent i : tries) {
+            try {
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (i.resolveActivity(getPackageManager()) == null) continue;
+                startActivity(i);
+                if (i.getAction().equals(DownloadManager.ACTION_VIEW_DOWNLOADS)) toast("ادخل مجلد Mane3");
+                return;
+            } catch (Exception e) { }
+        }
+        msg("📁 مكان التحميلات", "افتح برنامج «الملفات» ← التنزيلات (Download) ← Mane3");
     }
 
     void openExternal(String u) {
@@ -2121,6 +2259,7 @@ public class BrowserActivity extends Activity {
             "🕘 السجل",
             "⧉ التبويبات",
             "🕶️ تبويب خفي",
+            "📂 فيديوهاتي (التحميلات)",
             "🔍 ابحث في الصفحة",
             "🌐 ترجم الصفحة للعربي",
             "🌙 الوضع الليلي للمواقع: " + (darkOn() ? "شغّال ✅" : "طافي"),
@@ -2150,7 +2289,7 @@ public class BrowserActivity extends Activity {
             "🙈 فلتر المحتوى (الرقص وغيره)",
             "🔄 تحديث", "📤 شارك الرابط", "🔗 انسخ الرابط",
             desktop ? "📱 وضع الجوال" : "🖥️ وضع الكمبيوتر",
-            "🔠 حجم الخط", "📂 التحميلات", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🧹 امسح الكوكيز والكاش"));
+            "🔠 حجم الخط", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🧹 امسح الكوكيز والكاش"));
         new AlertDialog.Builder(BrowserActivity.this).setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
             String it = items.get(w);
             android.content.SharedPreferences bp = getSharedPreferences("b", 0);
