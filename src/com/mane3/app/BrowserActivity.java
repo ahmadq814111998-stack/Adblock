@@ -2251,7 +2251,8 @@ public class BrowserActivity extends Activity {
 
     void vaultActions(final File f, final List<File> list, final int idx) {
         new AlertDialog.Builder(this).setTitle(f.getName())
-            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني", "ℹ️ نوع الصوت والصورة"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف", "🎬 افتح بـVLC / برنامج ثاني", "ℹ️ نوع الصوت والصورة", "🔧 صلّح الصوت (إذا ما يطلع)"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 6) { fixTs(Collections.singletonList(f), new Runnable() { public void run() { vaultBack(f); } }); return; }
                 if (w == 5) { fileInfo(Uri.fromFile(f), f, f.getName()); return; }
                 if (w == 4) { openOther(VaultProvider.uriFor(f), f.getName(), false); return; }
                 if (w == 0) {

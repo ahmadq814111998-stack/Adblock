@@ -297,8 +297,18 @@ public class HlsDownloader {
 
     /** A saved .ts → .mp4 next to it (same name). Returns the new file; the .ts is deleted only if it worked. */
     public static File tsToMp4(File ts) throws Exception {
-        String n = ts.getName();
-        File out = FastDownloader.unique(ts.getParentFile(), (n.toLowerCase(Locale.ROOT).endsWith(".ts") ? n.substring(0, n.length() - 3) : n) + ".mp4");
+        String n = ts.getName(), ln = n.toLowerCase(Locale.ROOT);
+        if (!ln.endsWith(".ts")) {   // an .mp4/.mkv whose sound doesn't come out: rebuild it through a temp file, same name
+            File tmp = new File(ts.getParentFile(), ".fix-" + System.currentTimeMillis() + ".mp4");
+            try { mux(ts, ts, null, tmp.getPath()); } catch (Exception e) { tmp.delete(); throw e; }
+            if (tmp.length() < ts.length() / 3) { tmp.delete(); throw new IOException("التحويل ما كمل"); }
+            File dest = new File(ts.getParentFile(), (ln.lastIndexOf('.') > 0 ? n.substring(0, n.lastIndexOf('.')) : n) + ".mp4");
+            tmp.setLastModified(ts.lastModified());
+            ts.delete();
+            if (!tmp.renameTo(dest)) throw new IOException("ما قدرت أبدّل الملف");
+            return dest;
+        }
+        File out = FastDownloader.unique(ts.getParentFile(), n.substring(0, n.length() - 3) + ".mp4");
         try { mux(ts, ts, null, out.getPath()); }
         catch (Exception e) { out.delete(); throw e; }
         if (out.length() < ts.length() / 3) { out.delete(); throw new IOException("التحويل ما كمل"); }
