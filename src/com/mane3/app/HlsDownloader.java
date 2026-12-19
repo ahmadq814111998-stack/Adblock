@@ -138,7 +138,13 @@ public class HlsDownloader {
         nb.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("📥 " + name).setOngoing(true).setOnlyAlertOnce(true);
 
         OutputStream out; Uri uri = null; File file = null;
-        if (Build.VERSION.SDK_INT >= 29) {
+        boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
+        if (vault) {
+            File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
+            try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
+            file = new File(dir, name);
+            out = new FileOutputStream(file);
+        } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put("_display_name", name); v.put("mime_type", mime);
             v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
@@ -181,6 +187,6 @@ public class HlsDownloader {
           .setContentTitle("✅ خلص التحميل").setContentText(name).setAutoCancel(true);
         if (uri != null) nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify(nid, nb.build());
-        return "✅ خلص التحميل: التنزيلات ← Mane3";
+        return vault ? "✅ خلص التحميل: 🔒 الخزنة" : "✅ خلص التحميل: التنزيلات ← Mane3";
     }
 }

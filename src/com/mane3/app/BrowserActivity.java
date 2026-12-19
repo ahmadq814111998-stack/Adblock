@@ -1695,7 +1695,7 @@ public class BrowserActivity extends Activity {
         String info = vidName(u);
         String meta = (d > 1 && isFinite(d) ? "⏱ " + tfmt(d) : "") + (hh > 0 ? (d > 1 ? "  •  " : "") + hh + "p" : "");
         if (!meta.isEmpty()) info += "\n" + meta;
-        info += "\n\nينحفظ في التنزيلات ← Mane3" + (stream ? "\n(بث: أجمعه لك فيديو واحد بأعلى جودة، التقدّم بالإشعارات)" : "");
+        info += vaultDl() ? "\n\nينحفظ في 🔒 الخزنة" : "\n\nينحفظ في التنزيلات ← Mane3" + (stream ? "\n(بث: أجمعه لك فيديو واحد بأعلى جودة، التقدّم بالإشعارات)" : "");
         AlertDialog.Builder b = new AlertDialog.Builder(BrowserActivity.this).setTitle("🎬 الفيديو اللي شغّال")
             .setMessage(info)
             .setPositiveButton("📥 حمّله", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
@@ -1780,10 +1780,12 @@ public class BrowserActivity extends Activity {
             r.setTitle(name);
             r.setDescription("متصفح مانع");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name);
+            boolean v = vaultDl();
+            if (v) { vaultDir(); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE); }
+            else r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name);
             if (mime != null) r.setMimeType(mime);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-            toast("📥 بدا التحميل • تلقاه في ⋮ ← 📂 فيديوهاتي");
+            toast(v ? "📥 بدا التحميل للخزنة 🔒" : "📥 بدا التحميل • تلقاه في ⋮ ← 📂 فيديوهاتي");
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
         }
@@ -1792,26 +1794,28 @@ public class BrowserActivity extends Activity {
     /** 📂 فيديوهاتي: everything saved in Download/Mane3 (DownloadManager + HLS/MediaStore + old files), newest first. */
     void openDownloads() {
         final List<Object[]> l = savedFiles();
-        String[] items = new String[l.size() + 1];
-        items[0] = "📁 افتح المجلد في «الملفات»";
+        String[] items = new String[l.size() + 2];
+        items[0] = "🔒 الخزنة (المخفية)" + (vaultFiles().length > 0 ? " • " + vaultFiles().length : "");
+        items[1] = "📁 افتح المجلد في «الملفات»";
         java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
         for (int k = 0; k < l.size(); k++) {
             Object[] f = l.get(k);
             String n = (String) f[0];
             String ic = n.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|mov|ts|3gp)$") ? "🎬" : n.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|webp)$") ? "🖼️" : n.toLowerCase(Locale.ROOT).endsWith(".apk") ? "📦" : "📄";
             long sz = (Long) f[2], dt = (Long) f[3];
-            items[k + 1] = ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
+            items[k + 2] = ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
         }
         if (l.isEmpty()) {
             new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي")
                 .setMessage("مكانها: التنزيلات ← Mane3\n\nما في شي محمّل للحين. شغّل فيديو واضغط 📥.")
-                .setNeutralButton("📁 افتح المجلد", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openFolder(); }})
+                .setNeutralButton("🔒 الخزنة", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openVault(); }})
+                .setPositiveButton("📁 افتح المجلد", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openFolder(); }})
                 .setNegativeButton("سكّر", null).show();
             return;
         }
         new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي (" + l.size() + ") • التنزيلات ← Mane3")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                if (w == 0) openFolder(); else savedActions(l.get(w - 1));
+                if (w == 0) openVault(); else if (w == 1) openFolder(); else savedActions(l.get(w - 2));
             }})
             .setNegativeButton("سكّر", null).show();
     }
@@ -1878,8 +1882,9 @@ public class BrowserActivity extends Activity {
     void savedActions(final Object[] f) {
         final String n = (String) f[0];
         new AlertDialog.Builder(this).setTitle(n)
-            .setItems(new String[]{"▶️ شغّل هني بمانع", "📤 شارك", "🗑️ احذف", "↗️ افتح ببرنامج ثاني"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            .setItems(new String[]{"▶️ شغّل هني بمانع", "📤 شارك", "🗑️ احذف", "↗️ افتح ببرنامج ثاني", "🔒 خبّه بالخزنة"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 Uri u = (Uri) f[1];
+                if (w == 4) { vaultGate(new Runnable() { public void run() { moveToVault(f); } }); return; }
                 if (w == 0) {
                     if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { playLocal(u, n); return; }
                     w = 3;
@@ -1971,6 +1976,176 @@ public class BrowserActivity extends Activity {
         if (dg.getWindow() != null) dg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         dg.show();
         vv.setVideoURI(u);
+    }
+
+    // ---------- 🔒 الخزنة: hidden videos in app storage (not in gallery / Files), behind the PIN or fingerprint ----------
+    File vaultDir() {
+        File d = getExternalFilesDir("vault");
+        if (d == null) d = new File(getFilesDir(), "vault");
+        d.mkdirs();
+        try { new File(d, ".nomedia").createNewFile(); } catch (Exception e) { }
+        return d;
+    }
+
+    File[] vaultFiles() {
+        File[] fs = vaultDir().listFiles(new java.io.FileFilter() { public boolean accept(File f) { return f.isFile() && !f.getName().startsWith("."); } });
+        if (fs == null) return new File[0];
+        Arrays.sort(fs, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
+        return fs;
+    }
+
+    boolean vaultDl() { return getSharedPreferences("b", 0).getBoolean("dl_vault", false) && PinLock.has(this); }
+
+    /** Needs a PIN; makes one first (with fingerprint option) if there's none. Skips the ask for 90s after an unlock. */
+    void vaultGate(final Runnable ok) {
+        if (PinLock.has(this)) {
+            if (System.currentTimeMillis() < PinLock.unlockedUntil) { ok.run(); return; }
+            PinLock.ask(this, "الخزنة", ok);
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(20), px(8), px(20), 0);
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e.setHint("رقم سري (4 أرقام أو أكثر)");
+        box.addView(e);
+        final EditText e2 = new EditText(this);
+        e2.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        e2.setHint("عيده مرة ثانية");
+        box.addView(e2);
+        final CheckBox bio = new CheckBox(this);
+        bio.setText("👆 افتح بالبصمة بعد");
+        bio.setChecked(true);
+        if (PinLock.bioAvailable(this)) box.addView(bio);
+        new AlertDialog.Builder(this).setTitle("🔒 سوّ رقم سري للخزنة")
+            .setMessage("نفس الرقم يقفل مانع بعد (تقدر تغيّره من الإعدادات).")
+            .setView(box)
+            .setPositiveButton("تمام", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                String a = e.getText().toString().trim();
+                if (a.length() < 4) { toast("الرقم لازم 4 أرقام أو أكثر"); return; }
+                if (!a.equals(e2.getText().toString().trim())) { toast("❌ الرقمين مو نفس بعض"); return; }
+                PinLock.set(BrowserActivity.this, null, a);
+                if (PinLock.bioAvailable(BrowserActivity.this)) PinLock.setBio(BrowserActivity.this, bio.isChecked());
+                PinLock.grant();
+                toast("🔒 انحفظ الرقم السري");
+                ok.run();
+            }})
+            .setNegativeButton("إلغاء", null).show();
+    }
+
+    void openVault() { vaultGate(new Runnable() { public void run() { vaultList(); } }); }
+
+    void vaultList() {
+        final File[] fs = vaultFiles();
+        final boolean dl = vaultDl();
+        String[] items = new String[fs.length + 1];
+        items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
+        for (int k = 0; k < fs.length; k++) items[k + 1] = "🎬  " + fs[k].getName() + "\n      " + mb(fs[k].length()) + "  •  " + df.format(new Date(fs[k].lastModified()));
+        if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
+            getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
+            new AlertDialog.Builder(this).setTitle("🔒 الخزنة")
+                .setMessage("الفيديوهات اللي هني مخفية: ما تطلع بالاستوديو ولا «الملفات»، وما تنفتح إلا بالرقم السري أو البصمة.\n\n⚠️ إذا حذفت برنامج مانع تنحذف وياه. قبل لا تحذفه رجّعها للتنزيلات.")
+                .setPositiveButton("فهمت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }}).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("🔒 الخزنة (" + fs.length + ")")
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) {
+                    getSharedPreferences("b", 0).edit().putBoolean("dl_vault", !dl).apply();
+                    toast(!dl ? "📥 أي تحميل جديد يروح للخزنة 🔒" : "📥 التحميل يرجع للتنزيلات ← Mane3");
+                    vaultList();
+                } else vaultActions(fs[w - 1]);
+            }})
+            .setNegativeButton("سكّر", null).show();
+    }
+
+    void vaultActions(final File f) {
+        new AlertDialog.Builder(this).setTitle(f.getName())
+            .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) {
+                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) playLocal(Uri.fromFile(f), f.getName());
+                    else toast("هذا مو فيديو");
+                } else if (w == 1) moveOutOfVault(f);
+                else if (w == 2) {
+                    final EditText e = new EditText(BrowserActivity.this);
+                    String n = f.getName(); int dot = n.lastIndexOf('.');
+                    final String ext = dot > 0 ? n.substring(dot) : "";
+                    e.setText(dot > 0 ? n.substring(0, dot) : n);
+                    new AlertDialog.Builder(BrowserActivity.this).setTitle("✏️ الاسم").setView(e)
+                        .setPositiveButton("تمام", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+                            String nn = e.getText().toString().replaceAll("[\\\\/:*?\"<>|\\n]", " ").trim();
+                            if (nn.isEmpty()) return;
+                            File t = new File(f.getParentFile(), nn + ext);
+                            toast(!t.exists() && f.renameTo(t) ? "✏️ تغيّر" : "ما قدرت");
+                            vaultList();
+                        }}).setNegativeButton("إلغاء", null).show();
+                } else {
+                    new AlertDialog.Builder(BrowserActivity.this).setTitle("🗑️ تحذفه؟").setMessage(f.getName() + "\n\nينحذف نهائياً.")
+                        .setPositiveButton("احذف", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface x,int y){
+                            toast(f.delete() ? "🗑️ انحذف" : "ما قدرت أحذفه"); vaultList();
+                        }}).setNegativeButton("لا", null).show();
+                }
+            }}).show();
+    }
+
+    static void pipe(java.io.InputStream in, java.io.OutputStream out) throws java.io.IOException {
+        try { byte[] b = new byte[1 << 16]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); }
+        finally { try { in.close(); } catch (Exception e) { } out.close(); }
+    }
+
+    void moveToVault(final Object[] f) {
+        final String n = (String) f[0];
+        toast("⏳ أنقله للخزنة…");
+        new Thread(new Runnable() { public void run() {
+            String res;
+            File t = new File(vaultDir(), n);
+            if (t.exists()) t = new File(vaultDir(), System.currentTimeMillis() % 100000 + "-" + n);
+            try {
+                pipe(getContentResolver().openInputStream((Uri) f[1]), new java.io.FileOutputStream(t));
+                boolean gone = false;
+                try {
+                    long id = (Long) f[4];
+                    if (id >= 0) gone = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(id) > 0;
+                    else if (f[5] != null) gone = ((File) f[5]).delete();
+                    else gone = getContentResolver().delete((Uri) f[1], null, null) > 0;
+                } catch (Exception e) { }
+                res = gone ? "🔒 انخبى بالخزنة" : "🔒 انحفظ بالخزنة • احذف الأصلي من «الملفات»";
+            } catch (Exception e) { t.delete(); res = "ما قدرت أنقله: " + e.getMessage(); }
+            final String m = res;
+            runOnUiThread(new Runnable() { public void run() { toast(m); vaultList(); } });
+        }}).start();
+    }
+
+    void moveOutOfVault(final File f) {
+        toast("⏳ أطلّعه للتنزيلات…");
+        new Thread(new Runnable() { public void run() {
+            String res;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put("_display_name", f.getName()); v.put("mime_type", mimeOf(f.getName()));
+                    v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
+                    Uri u = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
+                    if (u == null) throw new java.io.IOException("ما قدرت أسوي الملف");
+                    try { pipe(new java.io.FileInputStream(f), getContentResolver().openOutputStream(u)); }
+                    catch (java.io.IOException e) { getContentResolver().delete(u, null, null); throw e; }
+                    v = new android.content.ContentValues(); v.put("is_pending", 0);
+                    getContentResolver().update(u, v, null, null);
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
+                    dir.mkdirs();
+                    File t = new File(dir, f.getName());
+                    pipe(new java.io.FileInputStream(f), new java.io.FileOutputStream(t));
+                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(t)));
+                }
+                f.delete();
+                res = "🔓 طلع للتنزيلات ← Mane3";
+            } catch (Exception e) { res = "ما قدرت: " + e.getMessage(); }
+            final String m = res;
+            runOnUiThread(new Runnable() { public void run() { toast(m); vaultList(); } });
+        }}).start();
     }
 
     /** Opens Download/Mane3 in the phone's file manager; falls back to the Downloads app. */
@@ -2324,6 +2499,7 @@ public class BrowserActivity extends Activity {
             "⧉ التبويبات",
             "🕶️ تبويب خفي",
             "📂 فيديوهاتي (التحميلات)",
+            "🔒 الخزنة (فيديوهات مخفية)",
             "🔍 ابحث في الصفحة",
             "🌐 ترجم الصفحة للعربي",
             "🌙 الوضع الليلي للمواقع: " + (darkOn() ? "شغّال ✅" : "طافي"),
@@ -2414,6 +2590,7 @@ public class BrowserActivity extends Activity {
             }
             else if (it.startsWith("🔠")) textSizeDialog();
             else if (it.startsWith("📂")) openDownloads();
+            else if (it.startsWith("🔒 الخزنة")) openVault();
             else if (it.startsWith("🌍")) { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)), "افتح في…")); } catch (Exception ignored) {} }
             else if (it.startsWith("📤 شارك مانع")) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
                 "🛡️ جرّب «مانع»: يمنع الدعايات من الألعاب والبرامج والمواقع، وفيه متصفح بدون دعايات.\n\n📥 حمّله من هني:\nhttps://github.com/ahmadq814111998-stack/adblock/raw/main/updates/Mane3.apk"), "شارك مانع"));
