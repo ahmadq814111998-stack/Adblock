@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 
 import java.io.*;
 import java.net.HttpURLConnection;
@@ -78,31 +79,8 @@ public class HlsDownloader {
         int j = v.indexOf(','); return j >= 0 ? v.substring(0, j) : v;
     }
 
-    /** Reads the playlist: returns {init (or null), List<String> segments}. */
-    static Object[] plan(String url, Map<String, String> h) throws Exception {
-
-        String pl = new String(fetch(url, h), "UTF-8"), base = url;
-        if (!pl.contains("#EXTM3U")) throw new IOException("مو رابط بث");
-        // master playlist -> best quality
-        if (pl.contains("#EXT-X-STREAM-INF")) {
-            String[] ls = pl.split("\n");
-            long best = -1; String pick = null;
-            for (int i = 0; i < ls.length; i++) {
-                if (ls[i].startsWith("#EXT-X-STREAM-INF")) {
-                    String bw = attr(ls[i], "BANDWIDTH");
-                    long b = 0; try { b = Long.parseLong(bw.trim()); } catch (Exception ignored) {}
-                    for (int j = i + 1; j < ls.length; j++) {
-                        String x = ls[j].trim();
-                        if (x.isEmpty() || x.startsWith("#")) continue;
-                        if (b > best) { best = b; pick = x; }
-                        break;
-                    }
-                }
-            }
-            if (pick == null) throw new IOException("ما لقيت جودة");
-            base = resolve(url, pick);
-            pl = new String(fetch(base, h), "UTF-8");
-        }
+    /** One media playlist: {init (or null), List<String> segments}. */
+    static Object[] media(String base, String pl) throws IOException {
         if (pl.contains("METHOD=AES-128") || pl.contains("METHOD=SAMPLE-AES")) throw new IOException("الفيديو مشفّر ومحمي، ما ينحمل");
         String init = null;
         List<String> segs = new ArrayList<>();
@@ -116,6 +94,144 @@ public class HlsDownloader {
         return new Object[]{init, segs};
     }
 
+    static String noQuery(String u) { int i = u.indexOf('?'); return i < 0 ? u : u.substring(0, i); }
+
+    /** Got a variant (video-only?) playlist: look for the master the player loaded that points to it, to find the audio. */
+    static String findMaster(String url, Map<String, String> h) {
+        List<String> cands = new ArrayList<>();
+        synchronized (FastDownloader.SENT) { for (String k : FastDownloader.SENT.keySet()) if (!k.equals(url) && k.toLowerCase(Locale.ROOT).contains(".m3u8")) cands.add(0, k); }
+        String want = noQuery(url);
+        for (int i = 0; i < Math.min(12, cands.size()); i++) {
+            try {
+                String c = cands.get(i), pl = new String(fetch(c, h), "UTF-8");
+                if (!pl.contains("#EXT-X-STREAM-INF")) continue;
+                for (String raw : pl.split("\n")) {
+                    String x = raw.trim();
+                    if (!x.isEmpty() && !x.startsWith("#") && noQuery(resolve(c, x)).equals(want)) return c;
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    /** Reads the playlist: returns {init, segs, audioInit, audioSegs (null = audio is inside the video)}. */
+    static Object[] plan(String url, Map<String, String> h) throws Exception {
+        String pl = new String(fetch(url, h), "UTF-8"), base = url;
+        if (!pl.contains("#EXTM3U")) throw new IOException("مو رابط بث");
+        if (!pl.contains("#EXT-X-STREAM-INF")) {
+            String m = findMaster(url, h);
+            if (m != null) { String mp = new String(fetch(m, h), "UTF-8"); if (mp.contains("#EXT-X-MEDIA") && mp.contains("TYPE=AUDIO")) { url = m; base = m; pl = mp; } }
+        }
+        String audioUrl = null;
+        // master playlist -> best quality (+ its separate audio track, if the site keeps sound apart)
+        if (pl.contains("#EXT-X-STREAM-INF")) {
+            String[] ls = pl.split("\n");
+            long best = -1; String pick = null, group = null;
+            Map<String, List<String[]>> audio = new HashMap<>();
+            for (int i = 0; i < ls.length; i++) {
+                String l = ls[i].trim();
+                if (l.startsWith("#EXT-X-MEDIA") && l.contains("TYPE=AUDIO")) {
+                    String g = attr(l, "GROUP-ID"), u = attr(l, "URI");
+                    if (g == null || u == null) continue;
+                    if (!audio.containsKey(g)) audio.put(g, new ArrayList<String[]>());
+                    audio.get(g).add(new String[]{u, String.valueOf(attr(l, "DEFAULT")), String.valueOf(attr(l, "LANGUAGE")).toLowerCase(Locale.ROOT)});
+                }
+                if (l.startsWith("#EXT-X-STREAM-INF")) {
+                    String bw = attr(l, "BANDWIDTH");
+                    long b = 0; try { b = Long.parseLong(bw.trim()); } catch (Exception ignored) {}
+                    for (int j = i + 1; j < ls.length; j++) {
+                        String x = ls[j].trim();
+                        if (x.isEmpty() || x.startsWith("#")) continue;
+                        if (b > best) { best = b; pick = x; group = attr(l, "AUDIO"); }
+                        break;
+                    }
+                }
+            }
+            if (pick == null) throw new IOException("ما لقيت جودة");
+            List<String[]> al = group != null ? audio.get(group) : null;
+            if (al == null && audio.size() == 1) al = audio.values().iterator().next();
+            if (al != null && !al.isEmpty()) {
+                String[] ch = al.get(0);
+                for (String[] x : al) if ("YES".equalsIgnoreCase(x[1])) { ch = x; break; }
+                for (String[] x : al) if (x[2].startsWith("ar")) { ch = x; break; }
+                audioUrl = resolve(base, ch[0]);
+            }
+            base = resolve(base, pick);
+            pl = new String(fetch(base, h), "UTF-8");
+        }
+        Object[] v = media(base, pl);
+        if (audioUrl == null || noQuery(audioUrl).equals(noQuery(base))) return new Object[]{v[0], v[1], null, null};
+        Object[] a = media(audioUrl, new String(fetch(audioUrl, h), "UTF-8"));
+        return new Object[]{v[0], v[1], a[0], a[1]};
+    }
+
+    /** Fetches segments in order with 8 connections into out. done[0] = segments written so far (shared progress). */
+    static void pull(String init, List<String> segs, OutputStream out, final Map<String, String> hh, ExecutorService pool,
+                     int[] done, int total, long[] bytes, long t0, Notification.Builder nb, NotificationManager nm, int nid, String what) throws Exception {
+        if (init != null) out.write(fetch(init, hh));
+        List<Future<byte[]>> fs = new ArrayList<>();
+        int sub = 0, n = segs.size(); long lastN = 0;
+        for (int i = 0; i < n; i++) {
+            while (sub < n && sub < i + 24) {
+                final String s = segs.get(sub++);
+                fs.add(pool.submit(new Callable<byte[]>() { public byte[] call() throws Exception { return fetch(s, hh); } }));
+            }
+            byte[] b = fs.get(i).get();
+            fs.set(i, null);
+            out.write(b); bytes[0] += b.length; done[0]++;
+            long now = System.currentTimeMillis();
+            if (now - lastN > 1000 || i == n - 1) {
+                lastN = now;
+                double sp = bytes[0] * 1000.0 / Math.max(1, now - t0);
+                nb.setProgress(total, done[0], false).setContentText(what + done[0] * 100 / total + "% • " + FastDownloader.mb(bytes[0]) + " • " + FastDownloader.mb((long) sp) + "/ث");
+                nm.notify(nid, nb.build());
+            }
+        }
+    }
+
+    static int track(android.media.MediaExtractor ex, String kind) {
+        for (int i = 0; i < ex.getTrackCount(); i++) {
+            String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+            if (m != null && m.startsWith(kind)) return i;
+        }
+        return -1;
+    }
+
+    /** Joins picture + sound into one MP4 (MediaMuxer, no re-encoding). */
+    static void mux(File vf, File af, FileDescriptor fd, String path) throws Exception {
+        android.media.MediaExtractor ve = new android.media.MediaExtractor(), ae = new android.media.MediaExtractor();
+        android.media.MediaMuxer mx = null;
+        try {
+            ve.setDataSource(vf.getPath()); ae.setDataSource(af.getPath());
+            int vt = track(ve, "video/"), at = track(ae, "audio/");
+            if (vt < 0) throw new IOException("ما لقيت صورة بالفيديو");
+            if (at < 0) throw new IOException("ما لقيت صوت");
+            ve.selectTrack(vt); ae.selectTrack(at);
+            mx = fd != null ? new android.media.MediaMuxer(fd, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                            : new android.media.MediaMuxer(path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = mx.addTrack(ae.getTrackFormat(at));
+            mx.start();
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
+            android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
+            long off = Math.min(Math.max(0, ve.getSampleTime()), Math.max(0, ae.getSampleTime()));
+            boolean vDone = false, aDone = false;
+            while (!vDone || !aDone) {
+                boolean useV = !vDone && (aDone || ve.getSampleTime() <= ae.getSampleTime());
+                android.media.MediaExtractor ex = useV ? ve : ae;
+                int sz = ex.readSampleData(buf, 0);
+                if (sz < 0) { if (useV) vDone = true; else aDone = true; continue; }
+                long t = ex.getSampleTime() - off;
+                bi.set(0, sz, Math.max(0, t), (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                mx.writeSampleData(useV ? mv : ma, buf, bi);
+                ex.advance();
+            }
+            mx.stop();
+        } finally {
+            try { if (mx != null) mx.release(); } catch (Exception ignored) {}
+            ve.release(); ae.release();
+        }
+    }
+
     @SuppressWarnings("unchecked")
     static String run(Context ctx, String url, String title, Map<String, String> h) throws Exception {
         Map<String, String> ok = FastDownloader.pick(url, h);   // the headers the player really used (403 otherwise)
@@ -123,8 +239,11 @@ public class HlsDownloader {
         Object[] pn = plan(url, h);
         String init = (String) pn[0];
         List<String> segs = (List<String>) pn[1];
+        String aInit = (String) pn[2];
+        List<String> aSegs = (List<String>) pn[3];
+        boolean sep = aSegs != null && Build.VERSION.SDK_INT >= 26;
 
-        boolean mp4 = init != null || segs.get(0).toLowerCase(Locale.ROOT).matches(".*\\.(m4s|mp4)(\\?.*)?$");
+        boolean mp4 = sep || init != null || segs.get(0).toLowerCase(Locale.ROOT).matches(".*\\.(m4s|mp4)(\\?.*)?$");
         String name = (title == null || title.trim().isEmpty() ? "video" : title.trim()).replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ");
         if (name.length() > 80) name = name.substring(0, 80);
         name = name + "-" + System.currentTimeMillis() % 100000 + (mp4 ? ".mp4" : ".ts");
@@ -139,57 +258,49 @@ public class HlsDownloader {
         } else nb = new Notification.Builder(ctx);
         nb.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("📥 " + name).setOngoing(true).setOnlyAlertOnce(true);
 
-        OutputStream out; Uri uri = null; File file = null;
+        OutputStream out = null; Uri uri = null; File file = null; ParcelFileDescriptor pfd = null;
         boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
         if (vault) {
             File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
             try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
             file = new File(dir, name);
-            out = new FileOutputStream(file);
         } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put("_display_name", name); v.put("mime_type", mime);
             v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
             uri = ctx.getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
             if (uri == null) throw new IOException("ما قدرت أسوي الملف");
-            out = ctx.getContentResolver().openOutputStream(uri);
         } else {
             File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
             dir.mkdirs(); file = new File(dir, name);
-            out = new FileOutputStream(file);
         }
+        File tmp = ctx.getExternalCacheDir() != null ? ctx.getExternalCacheDir() : ctx.getCacheDir();
+        File vTmp = new File(tmp, "hls-v-" + nid), aTmp = new File(tmp, "hls-a-" + nid);
         ExecutorService pool = Executors.newFixedThreadPool(8);
         try {
-            if (init != null) out.write(fetch(init, h));
-            final Map<String, String> hh = h;
-            int total = segs.size();
-            // Sliding window: keep 8 connections busy all the time (old way waited for the slowest of each 12).
-            List<Future<byte[]>> fs = new ArrayList<>();
-            int sub = 0; long bytes = 0, t0 = System.currentTimeMillis(), lastN = 0;
-            for (int i = 0; i < total; i++) {
-                while (sub < total && sub < i + 24) {
-                    final String s = segs.get(sub++);
-                    fs.add(pool.submit(new Callable<byte[]>() { public byte[] call() throws Exception { return fetch(s, hh); } }));
-                }
-                byte[] b = fs.get(i).get();
-                fs.set(i, null);
-                out.write(b); bytes += b.length;
-                long now = System.currentTimeMillis();
-                if (now - lastN > 1000 || i == total - 1) {
-                    lastN = now;
-                    double sp = bytes * 1000.0 / Math.max(1, now - t0);
-                    nb.setProgress(total, i + 1, false).setContentText((i + 1) * 100 / total + "% • " + FastDownloader.mb(bytes) + " • " + FastDownloader.mb((long) sp) + "/ث");
-                    nm.notify(nid, nb.build());
-                }
+            int total = segs.size() + (sep ? aSegs.size() : 0);
+            int[] done = {0}; long[] bytes = {0}; long t0 = System.currentTimeMillis();
+            if (sep) {
+                OutputStream vo = new BufferedOutputStream(new FileOutputStream(vTmp), 1 << 20);
+                try { pull(init, segs, vo, h, pool, done, total, bytes, t0, nb, nm, nid, "🎬 "); } finally { vo.close(); }
+                OutputStream ao = new BufferedOutputStream(new FileOutputStream(aTmp), 1 << 20);
+                try { pull(aInit, aSegs, ao, h, pool, done, total, bytes, t0, nb, nm, nid, "🔊 "); } finally { ao.close(); }
+                nb.setProgress(0, 0, true).setContentText("🔧 أركّب الصوت على الصورة…"); nm.notify(nid, nb.build());
+                if (uri != null) { pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw"); mux(vTmp, aTmp, pfd.getFileDescriptor(), null); pfd.close(); pfd = null; }
+                else mux(vTmp, aTmp, null, file.getPath());
+            } else {
+                out = uri != null ? ctx.getContentResolver().openOutputStream(uri) : new FileOutputStream(file);
+                pull(init, segs, out, h, pool, done, total, bytes, t0, nb, nm, nid, "");
+                out.close(); out = null;
             }
-            out.close();
         } catch (Exception e) {
-            try { out.close(); } catch (Exception ignored) {}
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (pfd != null) pfd.close(); } catch (Exception ignored) {}
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);
             if (file != null) file.delete();
             nm.cancel(nid);
             throw e;
-        } finally { pool.shutdownNow(); }
+        } finally { pool.shutdownNow(); vTmp.delete(); aTmp.delete(); }
         if (uri != null) { ContentValues v = new ContentValues(); v.put("is_pending", 0); ctx.getContentResolver().update(uri, v, null, null); }
         Uri open = uri != null ? uri : Uri.fromFile(file);
         Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(open, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
