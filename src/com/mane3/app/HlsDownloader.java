@@ -238,6 +238,34 @@ public class HlsDownloader {
         finally { out.close(); }
     }
 
+    /** Some servers leave ADTS headers inside MP4 audio samples: VLC skips them, the phone's decoder chokes → silence. */
+    public static boolean adtsInside(File f) {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        try {
+            ex.setDataSource(f.getPath());
+            int at = track(ex, "audio/");
+            if (at < 0) return false;
+            ex.selectTrack(at);
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(1 << 16);
+            int hits = 0;
+            for (int i = 0; i < 8; i++) {
+                int n = ex.readSampleData(b, 0);
+                if (n < 7) break;
+                if ((b.get(0) & 0xff) == 0xff && (b.get(1) & 0xf0) == 0xf0) hits++;
+                ex.advance();
+            }
+            return hits >= 4;
+        } catch (Exception e) { return false; }
+        finally { ex.release(); }
+    }
+
+    /** csd-0 (AudioSpecificConfig) rebuilt from an ADTS header. */
+    static java.nio.ByteBuffer csdFromAdts(java.nio.ByteBuffer b) {
+        int prof = ((b.get(2) & 0xc0) >> 6) + 1, fi = (b.get(2) & 0x3c) >> 2, ch = ((b.get(2) & 0x01) << 2) | ((b.get(3) & 0xc0) >> 6);
+        int asc = (prof << 11) | (fi << 7) | (ch << 3);
+        return java.nio.ByteBuffer.wrap(new byte[]{(byte) (asc >> 8), (byte) asc});
+    }
+
     static int track(android.media.MediaExtractor ex, String kind) {
         for (int i = 0; i < ex.getTrackCount(); i++) {
             String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
@@ -260,7 +288,14 @@ public class HlsDownloader {
             ve.selectTrack(vt); if (ae != null) ae.selectTrack(at);
             mx = fd != null ? new android.media.MediaMuxer(fd, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                             : new android.media.MediaMuxer(path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = ae != null ? mx.addTrack(ae.getTrackFormat(at)) : -1;
+            android.media.MediaFormat aFmt = ae != null ? ae.getTrackFormat(at) : null;
+            boolean adts = false;
+            if (ae != null && "audio/mp4a-latm".equals(aFmt.getString(android.media.MediaFormat.KEY_MIME))) {
+                java.nio.ByteBuffer pb = java.nio.ByteBuffer.allocate(1 << 16);
+                int pn = ae.readSampleData(pb, 0);
+                if (pn >= 7 && (pb.get(0) & 0xff) == 0xff && (pb.get(1) & 0xf0) == 0xf0) { adts = true; aFmt.setByteBuffer("csd-0", csdFromAdts(pb)); }
+            }
+            int mv = mx.addTrack(ve.getTrackFormat(vt)), ma = ae != null ? mx.addTrack(aFmt) : -1;
             mx.start();
             java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(4 * 1024 * 1024);
             android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
@@ -272,6 +307,7 @@ public class HlsDownloader {
                 boolean useV = !vDone && (aDone || vOut <= aOut);
                 android.media.MediaExtractor ex = useV ? ve : ae;
                 int k = useV ? 0 : 1;
+                buf.clear();
                 int sz = ex.readSampleData(buf, 0);
                 if (sz < 0) { if (useV) vDone = true; else aDone = true; continue; }
                 long t = ex.getSampleTime(), o;
@@ -284,7 +320,9 @@ public class HlsDownloader {
                 if (o < 0) o = 0;
                 lastIn[k] = t; prevO[k] = o; lastOut[k] = Math.max(lastOut[k], o);
                 if (useV) vOut = o; else aOut = o;
-                bi.set(0, sz, o, (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+                int skip = 0;
+                if (!useV && adts && sz >= 7 && (buf.get(0) & 0xff) == 0xff && (buf.get(1) & 0xf0) == 0xf0) skip = (buf.get(1) & 1) == 0 ? 9 : 7;
+                bi.set(skip, sz - skip, o, (ex.getSampleFlags() & android.media.MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 mx.writeSampleData(useV ? mv : ma, buf, bi);
                 ex.advance();
             }
@@ -463,7 +501,7 @@ public class HlsDownloader {
         String n = ts.getName(), ln = n.toLowerCase(Locale.ROOT);
         if (!ln.endsWith(".ts")) {   // an .mp4/.mkv whose sound doesn't come out: new stereo AAC sound, same name
             File tmp = new File(ts.getParentFile(), ".fix-" + System.currentTimeMillis() + ".mp4");
-            try { stereo(ts, tmp.getPath()); } catch (Exception e) { tmp.delete(); throw e; }
+            try { if (adtsInside(ts)) mux(ts, ts, null, tmp.getPath()); else stereo(ts, tmp.getPath()); } catch (Exception e) { tmp.delete(); throw e; }
             if (tmp.length() < ts.length() / 3) { tmp.delete(); throw new IOException("التحويل ما كمل"); }
             File dest = new File(ts.getParentFile(), (ln.lastIndexOf('.') > 0 ? n.substring(0, n.lastIndexOf('.')) : n) + ".mp4");
             tmp.setLastModified(ts.lastModified());

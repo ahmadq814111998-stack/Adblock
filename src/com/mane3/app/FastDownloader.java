@@ -311,6 +311,7 @@ public class FastDownloader {
         Intent view = Why.viewIntent(ctx, file != null ? VaultProvider.uriFor(file) : uri, mime);
         nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify(nid, nb.build());
+        if (file != null && HlsDownloader.adtsInside(file)) try { file = HlsDownloader.tsToMp4(file); } catch (Exception ignored) {}   // sound the phone would drop
         if (Why.checkSound(ctx, uri, file != null ? file.getPath() : null, name, !folder.isEmpty())) {   // series episode without sound
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);
             if (file != null) file.delete();

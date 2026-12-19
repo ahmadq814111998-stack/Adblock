@@ -2379,6 +2379,7 @@ public class BrowserActivity extends Activity {
         } catch (Exception e) { m.append("ما قدرت أقراه\n"); }
         finally { ex.release(); }
         if (f != null && name.toLowerCase(Locale.ROOT).endsWith(".ts")) m.append("\nداخل الملف:\n").append(tsStreams(f));
+        if (f != null && HlsDownloader.adtsInside(f)) m.append("\n⚠️ الصوت فيه رؤوس ADTS (التلفون يسكت، VLC يشغّل) • «🔧 صلّح الصوت» يشيلها");
         msg("ℹ️ " + name, "التلفون يشوف:\n" + m);
     }
 
