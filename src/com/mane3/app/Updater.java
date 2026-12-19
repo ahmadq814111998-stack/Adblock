@@ -68,15 +68,54 @@ public class Updater {
         } finally { con.disconnect(); }
     }
 
+    static volatile String[] mirrors = new String[0];
+
+    static String read(HttpURLConnection con) throws IOException {
+        try (InputStream in = con.getInputStream()) {
+            ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        } finally { con.disconnect(); }
+    }
+
+    static String apiVersion(Context c) throws IOException {
+        android.content.SharedPreferences sp = c.getSharedPreferences("m", 0);
+        HttpURLConnection a = (HttpURLConnection) new URL(API + "version.json?ref=main").openConnection();
+        a.setConnectTimeout(10000); a.setReadTimeout(30000); a.setUseCaches(false);
+        a.setRequestProperty("Accept", "application/vnd.github.raw");
+        a.setRequestProperty("User-Agent", "Mane3");
+        String et = sp.getString("etag", ""), cached = sp.getString("etagBody", "");
+        if (et.length() > 0 && cached.length() > 0) a.setRequestProperty("If-None-Match", et);
+        int code = a.getResponseCode();
+        if (code == 304 && cached.length() > 0) { a.disconnect(); return cached; }
+        if (code != 200) { a.disconnect(); throw new IOException("HTTP " + code); }
+        String e = a.getHeaderField("ETag");
+        String body = read(a);
+        if (e != null) sp.edit().putString("etag", e).putString("etagBody", body).apply();
+        return body;
+    }
+
     /** Blocking; call from a background thread. */
     public static void check(Context c) {
         state = "checking";
         try {
-            JSONObject o = new JSONObject(get(VERSION_URL));
+            // API (with ETag, so it doesn't eat GitHub's hourly limit) and raw; take whichever knows the newer version
+            JSONObject o = null;
+            try { o = new JSONObject(apiVersion(c)); } catch (Exception ignored) {}
+            try {
+                HttpURLConnection r = (HttpURLConnection) new URL(VERSION_URL + "?t=" + System.currentTimeMillis()).openConnection();
+                r.setConnectTimeout(15000); r.setReadTimeout(30000); r.setUseCaches(false);
+                JSONObject j = new JSONObject(read(r));
+                if (o == null || j.optInt("versionCode") > o.optInt("versionCode")) o = j;
+            } catch (Exception e) { if (o == null) throw e; }
             latestCode = o.getInt("versionCode");
             latestName = o.optString("versionName", "");
             notes = o.optString("notes", "");
             apkUrl = o.getString("apk");
+            org.json.JSONArray ma = o.optJSONArray("mirrors");
+            String[] m = new String[ma == null ? 0 : ma.length()];
+            for (int i = 0; i < m.length; i++) m[i] = ma.optString(i, "");
+            mirrors = m;
             state = latestCode > myCode(c) ? "available" : "latest";
             c.getSharedPreferences("m", 0).edit().putLong("updCheck", System.currentTimeMillis()).apply();
         } catch (Exception e) { state = "error"; }
@@ -98,14 +137,32 @@ public class Updater {
         File f = new File(c.getCacheDir(), "update.apk");
         try {
             state = "downloading"; progress = 0;
-            HttpURLConnection con = apkUrl.endsWith("/updates/Mane3.apk") ? fresh("Mane3.apk", apkUrl) : (HttpURLConnection) new URL(apkUrl + "?t=" + System.currentTimeMillis()).openConnection();
-            con.setConnectTimeout(15000); con.setReadTimeout(30000);
-            long total = con.getContentLength(), got = 0;
-            try (InputStream in = new BufferedInputStream(con.getInputStream()); OutputStream out = new FileOutputStream(f)) {
-                byte[] buf = new byte[65536]; int n;
-                while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); got += n; if (total > 0) progress = (int) (got * 100 / total); }
+            // commit-pinned link from version.json first (never stale), then mirrors, then the API; keep it only if it really is newer; up to 3 rounds
+            java.util.ArrayList<String> srcs = new java.util.ArrayList<String>();
+            srcs.add(apkUrl);
+            for (String m : mirrors) if (m.length() > 0) srcs.add(m);
+            srcs.add("API");
+            boolean ok = false;
+            for (int round = 0; round < 3 && !ok; round++) {
+                if (round > 0) { progress = 0; try { Thread.sleep(20000); } catch (InterruptedException ignored) {} }
+                for (String src : srcs) {
+                    try {
+                        HttpURLConnection con;
+                        if ("API".equals(src)) con = fresh("Mane3.apk", VERSION_URL.replace("version.json", "Mane3.apk"));
+                        else { con = (HttpURLConnection) new URL(src + (src.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection(); con.setUseCaches(false); }
+                        con.setConnectTimeout(15000); con.setReadTimeout(30000);
+                        if (con.getResponseCode() != 200) { con.disconnect(); continue; }
+                        long total = con.getContentLength(), got = 0;
+                        try (InputStream in = new BufferedInputStream(con.getInputStream()); OutputStream out = new FileOutputStream(f)) {
+                            byte[] buf = new byte[65536]; int n;
+                            while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); got += n; if (total > 0) progress = (int) (got * 100 / total); }
+                        } finally { con.disconnect(); }
+                        android.content.pm.PackageInfo pk = c.getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+                        if (pk != null && pk.versionCode > myCode(c)) { ok = true; break; }
+                    } catch (Exception ignored) {}
+                }
             }
-            con.disconnect();
+            if (!ok) throw new IOException("not yet");
             state = "installing";
             PackageInstaller pi = c.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
