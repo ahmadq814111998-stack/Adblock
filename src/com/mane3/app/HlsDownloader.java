@@ -36,7 +36,7 @@ public class HlsDownloader {
     }
 
     /** For many episodes at once: two streams at a time, the rest wait their turn. */
-    static final ExecutorService QUEUE = Executors.newFixedThreadPool(2);
+    static final ExecutorService QUEUE = Executors.newFixedThreadPool(1);
 
     public static void queue(final Context ctx, final String url, final String title, final Map<String, String> headers, final Done done) {
         if (!active.add(url)) return;

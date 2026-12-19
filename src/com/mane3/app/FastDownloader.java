@@ -34,7 +34,7 @@ public class FastDownloader {
     static final int CONNS = 8;
     static final long CHUNK = 2L * 1024 * 1024;
     static final long MIN_SIZE = 3L * 1024 * 1024;
-    static final ExecutorService QUEUE = Executors.newFixedThreadPool(2);
+    static final ExecutorService QUEUE = Executors.newFixedThreadPool(1);   // one file at a time: many sites cut a 2nd/3rd file from the same phone
     static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
     /** Hosts that answered "busy" with many connections: how many they tolerate. */
     static final Map<String, Integer> MAXC = new HashMap<>();
@@ -47,13 +47,18 @@ public class FastDownloader {
             try {
                 // Hotlink-protected servers answer 403 to the wrong Referer/Origin: try what a real player sends.
                 long size = -1; IOException firstErr = null; Map<String, String> use = h; boolean ok = false;
-                for (Map<String, String> v : variants(url, h)) {
-                    try { size = probe(url, v, video); use = v; ok = true; break; }
-                    catch (IOException e) {
-                        if (e.getMessage() != null && e.getMessage().startsWith("صفحة")) throw e;
-                        if (firstErr == null) firstErr = e;
-                        if (e.getMessage() == null || !e.getMessage().matches("HTTP 4\\d\\d")) break;
+                for (int round = 0; round < 3 && !ok; round++) {
+                    if (round > 0) try { Thread.sleep(4000L * round); } catch (InterruptedException ie) { break; }   // connection was cut: wait, try again
+                    boolean net = false;
+                    for (Map<String, String> v : variants(url, h)) {
+                        try { size = probe(url, v, video); use = v; ok = true; break; }
+                        catch (IOException e) {
+                            if (e.getMessage() != null && e.getMessage().startsWith("صفحة")) throw e;
+                            if (firstErr == null) firstErr = e;
+                            if (e.getMessage() == null || !e.getMessage().matches("HTTP 4\\d\\d")) { net = !String.valueOf(e.getMessage()).startsWith("HTTP"); break; }
+                        }
                     }
+                    if (!net) break;
                 }
                 if (!ok || size < MIN_SIZE) { active.remove(url); fallback.run(); return; }  // system download tells its own reason if it fails
                 msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, use, size);
@@ -259,7 +264,9 @@ public class FastDownloader {
                                 t = -1; busy = 0;   // progress made: reset tries
                             } catch (IOException e) {
                                 String msg = e.getMessage() == null ? "" : e.getMessage();
-                                boolean tooMany = msg.equals("HTTP 503") || msg.equals("HTTP 429") || msg.equals("HTTP 509");
+                                String lm = msg.toLowerCase(Locale.ROOT);
+                                boolean tooMany = msg.equals("HTTP 503") || msg.equals("HTTP 429") || msg.equals("HTTP 509")
+                                    || lm.contains("reset") || lm.contains("unexpected end") || lm.contains("closed") || lm.contains("refused");
                                 if (tooMany && alive.get() > 1) {          // server wants fewer connections: hand back and leave
                                     redo.add(new long[]{pos, to});
                                     synchronized (MAXC) { Integer cur = MAXC.get(host); MAXC.put(host, Math.max(1, Math.min(cur == null ? CONNS : cur, alive.get() - 1))); }
