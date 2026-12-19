@@ -110,9 +110,9 @@ public class Why extends BroadcastReceiver {
                 if (m.startsWith("audio/") && canPlay(ex.getTrackFormat(i))) audio = true;
             }
             boolean vlc = false; try { c.getPackageManager().getPackageInfo("org.videolan.vlc", 0); vlc = true; } catch (Exception ignored) {}
-            if (video && !audio && vlc && hasAnyAudio(ex)) return false;   // AC-3 sound: plays fine in his VLC, keep it
+            if (video && !audio && vlc && hasAnyAudio(ex) && c.getSharedPreferences("b", 0).getBoolean("vlcall", false)) return false;   // AC-3 sound and he uses VLC: keep it
             if (video && !audio && episode) return true;
-            if (video && !audio) notifyFail(c, "🔇 " + name, "الحلقة نزلت بس بدون صوت يشتغل بتلفونك (يا ما فيها صوت، يا صوتها نوعه ما يشتغل عندك).\n👈 احذفها، وبصفحة الحلقة اختار سيرفر مشاهدة ثاني (مثل Streamtape أو Mixdrop أو UpDown)، شغّله واضغط 📥 ← «الفيديو اللي شغّال».");
+            if (video && !audio) notifyFail(c, "🔇 " + name, "نزلت بس صوتها ما يشتغل بتلفونك (يا ما فيها صوت، يا صوتها نوع AC-3 ما يشتغل عندك).\n👈 احذفها، وبصفحة الحلقة اختار سيرفر مشاهدة ثاني (مثل Streamtape أو Mixdrop أو UpDown)، شغّله واضغط 📥 ← «الفيديو اللي شغّال».");
         } catch (Exception ignored) {
         } finally { ex.release(); }
         return false;
@@ -133,7 +133,7 @@ public class Why extends BroadcastReceiver {
         Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             c.getPackageManager().getPackageInfo("org.videolan.vlc", 0);
-            if (c.getSharedPreferences("b", 0).getBoolean("vlcall", true)) i.setPackage("org.videolan.vlc");
+            if (c.getSharedPreferences("b", 0).getBoolean("vlcall", false)) i.setPackage("org.videolan.vlc");
         } catch (Exception ignored) {}
         return i;
     }

@@ -178,6 +178,10 @@ public class HlsDownloader {
                 if (l.startsWith("#EXT-X-STREAM-INF")) {
                     String bw = attr(l, "BANDWIDTH");
                     long b = 0; try { b = Long.parseLong(bw.trim()); } catch (Exception ignored) {}
+                    // AAC sound plays on every phone; AC-3 / E-AC-3 often doesn't (silent video): AAC variants win
+                    String co = String.valueOf(attr(l, "CODECS")).toLowerCase(Locale.ROOT);
+                    if (co.contains("mp4a")) b += 1L << 40;
+                    else if (co.contains("ac-3") || co.contains("ec-3")) b -= 1L << 40;
                     for (int j = i + 1; j < ls.length; j++) {
                         String x = ls[j].trim();
                         if (x.isEmpty() || x.startsWith("#")) continue;
