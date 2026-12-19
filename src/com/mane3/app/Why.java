@@ -92,6 +92,23 @@ public class Why extends BroadcastReceiver {
         } catch (Exception ignored) {}
     }
 
+    /** After a download: no sound track in the file → tell him right away (and what to try). */
+    public static void checkSound(Context c, Uri uri, String path, String name) {
+        android.media.MediaExtractor ex = new android.media.MediaExtractor();
+        try {
+            if (path != null) ex.setDataSource(path); else ex.setDataSource(c, uri, null);
+            boolean video = false, audio = false;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                String m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME);
+                if (m == null) continue;
+                if (m.startsWith("video/")) video = true;
+                if (m.startsWith("audio/")) audio = true;
+            }
+            if (video && !audio) notifyFail(c, "🔇 " + name, "الحلقة نزلت بس بدون صوت: السيرفر هذا يرسل الصورة بروحها.\n👈 احذفها، وبصفحة الحلقة اختار سيرفر مشاهدة ثاني (مثل Streamtape أو Mixdrop أو UpDown)، شغّله واضغط 📥 ← «الفيديو اللي شغّال».");
+        } catch (Exception ignored) {
+        } finally { ex.release(); }
+    }
+
     /** System downloads (fallback path) finishing: tell the reason when one failed. */
     @Override public void onReceive(Context c, Intent in) {
         long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
@@ -100,7 +117,16 @@ public class Why extends BroadcastReceiver {
             DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
             Cursor cu = dm.query(new DownloadManager.Query().setFilterById(id));
             if (cu == null) return;
-            if (cu.moveToFirst() && cu.getInt(cu.getColumnIndex(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_FAILED) {
+            boolean first = cu.moveToFirst();
+            if (first && cu.getInt(cu.getColumnIndex(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
+                    && "متصفح مانع".equals(cu.getString(cu.getColumnIndex(DownloadManager.COLUMN_DESCRIPTION)))) {
+                final String t = cu.getString(cu.getColumnIndex(DownloadManager.COLUMN_TITLE));
+                final Uri fu = dm.getUriForDownloadedFile(id);
+                final Context ac = c.getApplicationContext();
+                final PendingResult pr = goAsync();
+                new Thread(new Runnable() { public void run() { try { if (fu != null) checkSound(ac, fu, null, t == null ? "فيديو" : t); } finally { pr.finish(); } } }).start();
+            }
+            if (first && cu.getInt(cu.getColumnIndex(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_FAILED) {
                 int reason = cu.getInt(cu.getColumnIndex(DownloadManager.COLUMN_REASON));
                 String title = cu.getString(cu.getColumnIndex(DownloadManager.COLUMN_TITLE));
                 String uri = cu.getString(cu.getColumnIndex(DownloadManager.COLUMN_URI));

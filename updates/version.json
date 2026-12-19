@@ -1,6 +1,6 @@
 {
-  "versionCode": 62,
-  "versionName": "9.6",
-  "notes": "🔊 تصليح «الفيديو نزل بدون صوت»: بعض المواقع تحط الصوت بملف بروحه عن الصورة. الحين مانع ينزّل الاثنين ويركّبهم بملف MP4 واحد فيه صوت (ويختار العربي إذا موجود).",
+  "versionCode": 63,
+  "versionName": "9.7",
+  "notes": "🔇 إذا حلقة نزلت بدون صوت، يطلع لك إشعار على طول يقول لك، ويقترح سيرفر ثاني تجرّبه.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

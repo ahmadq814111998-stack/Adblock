@@ -308,6 +308,7 @@ public class HlsDownloader {
           .setContentTitle("✅ خلص التحميل").setContentText(name).setAutoCancel(true);
         if (uri != null) nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify(nid, nb.build());
+        Why.checkSound(ctx, uri, file != null ? file.getPath() : null, name);
         return vault ? "✅ خلص التحميل: 🔒 الخزنة" : "✅ خلص التحميل: التنزيلات ← Mane3";
     }
 }
