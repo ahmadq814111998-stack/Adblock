@@ -1928,14 +1928,33 @@ public class BrowserActivity extends Activity {
         vv.setMediaController(mc);
         final int oldOr = getRequestedOrientation();
         final String key = "lp:" + name;
+        // VideoView throws its player away when the app goes to the background and reopens from 0,
+        // so keep the position ourselves (every second) and save it (every 5s) for next time too.
+        final int[] pos = {0, 0};
+        final boolean[] live = {true};
+        final Runnable tick = new Runnable() { public void run() {
+            if (!live[0]) return;
+            try {
+                if (vv.isPlaying()) {
+                    pos[0] = vv.getCurrentPosition();
+                    if (++pos[1] % 5 == 0) getSharedPreferences("b", 0).edit().putInt(key, pos[0]).apply();
+                }
+            } catch (Exception e) { }
+            h.postDelayed(this, 1000);
+        }};
+        h.postDelayed(tick, 1000);
         vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() { public void onPrepared(android.media.MediaPlayer mp) {
             if (mp.getVideoWidth() > mp.getVideoHeight()) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            int at = getSharedPreferences("b", 0).getInt(key, 0);
-            if (at > 5000 && at < mp.getDuration() - 10000) { vv.seekTo(at); toast("▶ كمّلت من " + tfmt(at / 1000.0)); }
+            boolean back = pos[0] > 0;
+            int at = back ? pos[0] : getSharedPreferences("b", 0).getInt(key, 0);
+            if (at > (back ? 0 : 5000) && at < mp.getDuration() - (back ? 1000 : 10000)) {
+                mp.seekTo(at);
+                if (!back) toast("▶ كمّلت من " + tfmt(at / 1000.0));
+            }
             vv.start(); mc.show(3000);
         }});
         vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { public void onCompletion(android.media.MediaPlayer mp) {
-            getSharedPreferences("b", 0).edit().remove(key).apply(); dg.dismiss();
+            pos[0] = 0; live[0] = false; getSharedPreferences("b", 0).edit().remove(key).apply(); dg.dismiss();
         }});
         vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() { public boolean onError(android.media.MediaPlayer mp, int a, int b) {
             dg.dismiss(); msg("▶️ ما اشتغل", "التلفون ما يقدر يشغّل هالملف.\n\nنزّل برنامج VLC من المتجر وافتحه من «↗️ افتح ببرنامج ثاني»."); return true;
@@ -1943,7 +1962,8 @@ public class BrowserActivity extends Activity {
         x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); } });
         box.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (mc.isShowing()) mc.hide(); else mc.show(3000); } });
         dg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) {
-            try { int p = vv.getCurrentPosition(); if (vv.isPlaying() || p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply(); } catch (Exception e) { }
+            live[0] = false; h.removeCallbacks(tick);
+            try { int p = vv.isPlaying() ? vv.getCurrentPosition() : pos[0]; if (p > 0) getSharedPreferences("b", 0).edit().putInt(key, p).apply(); } catch (Exception e) { }
             try { vv.stopPlayback(); } catch (Exception e) { }
             setRequestedOrientation(oldOr);
         }});
