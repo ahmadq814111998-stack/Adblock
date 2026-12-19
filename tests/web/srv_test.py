@@ -26,5 +26,10 @@ with sync_playwright() as p:
     assert ['[]', '__reset'] in pg.evaluate('__got'), pg.evaluate('__got')
     pg.evaluate("window.__clicked='';__cmd('grab',5)")
     assert pg.evaluate('window.__clicked') == '', 'clicked twice'
+    # 11.1: his server gave silent files → next one that isn't on the bad list
+    pg.goto('https://site.test/x-ep-6/watch/'); pg.evaluate(INJ)
+    pg.evaluate("window.__badSrv=['VideoTube','UpDown'];window.__wantSrv='UpDown';__cmd('grab',1)")
+    assert pg.evaluate('window.__clicked') == 'Streamtape', pg.evaluate('window.__clicked')
+    assert any(t == '__srvused' for _, t in pg.evaluate('__got')), pg.evaluate('__got')
     print('OK')
     b.close()

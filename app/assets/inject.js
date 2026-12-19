@@ -355,10 +355,19 @@
   };
   var PLAYSEL = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.fp-play,.play-button,.playbtn,.btn-play,#play,[aria-label="Play"],[class*="play-btn"],[class*="big-play"]';
   function grabStep(step) {
+    if (TOP && (step === 1 || step === 5) && !window.__srvDone && (window.__wantSrv || (window.__badSrv || []).length)) {
+      var bad = (window.__badSrv || []).map(function (x) { return x.toLowerCase(); });
+      if (!window.__wantSrv || bad.indexOf(window.__wantSrv.toLowerCase()) >= 0) {   // his server gave silent files: next one that isn't bad
+        var names = JSON.parse(window.__servers());
+        window.__wantSrv = '';
+        for (var q = 0; q < names.length; q++) if (bad.indexOf(names[q].toLowerCase()) < 0) { window.__wantSrv = names[q]; break; }
+        try { B.media(JSON.stringify(['srv:' + window.__wantSrv]), '__srvused'); } catch (e) {}
+      }
+    }
     if (TOP && window.__wantSrv && (step === 1 || step === 5) && !window.__srvDone) { if (window.__pickServer(window.__wantSrv)) { window.__srvDone = 1; try { B.media('[]', '__reset'); } catch (e) {} } }
     var vs = document.querySelectorAll('video');
     vs.forEach(function (v) {
-      try { v.muted = true; v.volume = 0; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
+      try { v.muted = false; v.volume = 0; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
       var s = v.currentSrc || v.src;
       if (s && s.indexOf('http') === 0) try { B.media(JSON.stringify([s]), '__src'); } catch (e) {}
     });

@@ -128,6 +128,31 @@ public class HlsDownloader {
         return null;
     }
 
+    static double length(String pl) {
+        double t = 0;
+        for (String x : pl.split("\n")) if (x.startsWith("#EXTINF:")) try { t += Double.parseDouble(x.substring(8).split(",")[0].trim()); } catch (Exception ignored) {}
+        return t;
+    }
+
+    /** No master seen (players that build it in JS): an audio-looking playlist the player loaded with the same length. */
+    static String audioTwin(String video, String vpl, Map<String, String> h) {
+        double len = length(vpl);
+        if (len < 60) return null;
+        List<String> cands = new ArrayList<>();
+        synchronized (FastDownloader.SENT) { for (String k : FastDownloader.SENT.keySet()) {
+            String l = k.toLowerCase(Locale.ROOT);
+            if (!k.equals(video) && l.contains(".m3u8") && l.matches(".*(audio|aud|sound|mp4a|aac|/a/|_a\\d|-a\\d|lang).*")) cands.add(0, k);
+        } }
+        for (int i = 0; i < Math.min(6, cands.size()); i++) {
+            try {
+                String apl = new String(fetch(cands.get(i), h), "UTF-8");
+                if (apl.contains("#EXT-X-STREAM-INF") || !apl.contains("#EXT-X-ENDLIST")) continue;
+                if (Math.abs(length(apl) - len) <= Math.max(3, len * 0.03)) return cands.get(i);
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
     /** Reads the playlist: returns {init, segs, audioInit, audioSegs (null = audio is inside the video)}. */
     static Object[] plan(String url, Map<String, String> h) throws Exception {
         String pl = new String(fetch(url, h), "UTF-8"), base = url;
@@ -174,6 +199,7 @@ public class HlsDownloader {
             pl = new String(fetch(base, h), "UTF-8");
         }
         Object[] v = media(base, pl);
+        if (audioUrl == null) audioUrl = audioTwin(base, pl, h);
         if (audioUrl == null || noQuery(audioUrl).equals(noQuery(base))) return new Object[]{v[0], v[1], null, null};
         Object[] a = media(audioUrl, new String(fetch(audioUrl, h), "UTF-8"));
         return new Object[]{v[0], v[1], a[0], a[1]};
@@ -320,7 +346,12 @@ public class HlsDownloader {
           .setContentTitle("✅ خلص التحميل").setContentText(name).setAutoCancel(true);
         if (uri != null) nb.setContentIntent(PendingIntent.getActivity(ctx, nid, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         nm.notify(nid, nb.build());
-        Why.checkSound(ctx, uri, file != null ? file.getPath() : null, name);
+        if (Why.checkSound(ctx, uri, file != null ? file.getPath() : null, name, !folder.isEmpty())) {   // series episode without sound
+            if (uri != null) ctx.getContentResolver().delete(uri, null, null);
+            if (file != null) file.delete();
+            nm.cancel(nid);
+            throw new IOException("🔇 بدون صوت");
+        }
         return vault ? "✅ خلص التحميل: 🔒 الخزنة" : "✅ خلص التحميل: التنزيلات ← Mane3";
     }
 }

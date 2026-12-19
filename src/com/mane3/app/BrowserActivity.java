@@ -1797,6 +1797,7 @@ public class BrowserActivity extends Activity {
                 runOnUiThread(new Runnable() { public void run() { epMarkDm(epKey, dmEnqueue(u, name, mime, ck, ua, referer)); } });
             }}, new FastDownloader.Done() { public void on(final String m) {
                 runOnUiThread(new Runnable() { public void run() {
+                    if (epKey != null && m.contains("بدون صوت")) srvBadNow();
                     epMark(epKey, !m.startsWith("❌"));
                     if (m.startsWith("❌")) { if (epKey == null) showWhy(shown, m.substring(1), u); }   // episodes: notification + automatic retry instead
                     else toast(m);
@@ -2853,8 +2854,10 @@ public class BrowserActivity extends Activity {
         if (epQueue == null || grab == null) return;
         epStep++;
         inject(grab);
-        String want = srvFor(grabSite);
-        grab.evaluateJavascript("window.__autonext=false;window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
+        String want = epSrvUsed != null ? epSrvUsed : srvFor(grabSite);
+        JSONArray bad = new JSONArray(); for (String x : getSharedPreferences("b", 0).getStringSet("srvbad:" + grabSite, new HashSet<String>())) bad.put(x);
+        if (grabSite != null && grabSite.contains("topcin")) bad.put("VideoTube");   // he found it: picture only
+        grab.evaluateJavascript("window.__autonext=false;window.__badSrv=" + bad + ";window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
             if (epQueue == null) return;
             String watch = "";
             try {
@@ -2906,7 +2909,7 @@ public class BrowserActivity extends Activity {
             String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) hd.put("Cookie", ck);
             HlsDownloader.queue(this, u, fname, hd, new HlsDownloader.Done() { public void on(final String m) {
-                runOnUiThread(new Runnable() { public void run() { epMark(ep[0], !m.startsWith("❌")); } });
+                runOnUiThread(new Runnable() { public void run() { if (m.contains("بدون صوت")) srvBadNow(); epMark(ep[0], !m.startsWith("❌")); } });
             }});
         } else {
             String l = u.toLowerCase(Locale.ROOT);
@@ -2919,6 +2922,18 @@ public class BrowserActivity extends Activity {
     // Less load on the server (no "busy"/cuts) and every link is fresh when its download starts.
     String epWaiting;
     long epWaitStart;
+    String epSrvUsed;   // server the grab switched to (his one gave silent files)
+
+    /** The server used for this site gave an episode without sound: never use it again for this site. */
+    void srvBadNow() {
+        String cur = epSrvUsed != null ? epSrvUsed : srvFor(grabSite);
+        if (cur == null || cur.isEmpty()) cur = "VideoTube";
+        Set<String> b = new HashSet<>(getSharedPreferences("b", 0).getStringSet("srvbad:" + grabSite, new HashSet<String>()));
+        b.add(cur);
+        getSharedPreferences("b", 0).edit().putStringSet("srvbad:" + grabSite, b).apply();
+        epSrvUsed = null;
+        toast("🔇 " + cur + " ينزّل بدون صوت • بجرب سيرفر ثاني");
+    }
 
     void epWaitFor(String[] ep) {
         epWaiting = ep[0]; epWaitStart = System.currentTimeMillis();
@@ -2999,7 +3014,8 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(g, true);
         g.addJavascriptInterface(new Object() {
             @JavascriptInterface public void media(String json, String title) {
-                if ("__reset".equals(title)) { grabSrc = null; grabMedia.clear(); return; }   // switched to his server: forget the default one's video
+                if ("__reset".equals(title)) { grabSrc = null; grabMedia.clear(); return; }
+                if ("__srvused".equals(title)) { try { String x = new JSONArray(json).getString(0).substring(4); epSrvUsed = x.isEmpty() ? null : x; } catch (Exception ignored) {} return; }   // switched to his server: forget the default one's video
                 try {
                     JSONArray a = new JSONArray(json);
                     for (int k = 0; k < a.length(); k++) {

@@ -47,7 +47,8 @@ with sync_playwright() as p:
     print('step', step, got)
     assert any(u.endswith('/media/ep4.mp4') and t == '__src' for u, t in got), got
     fr = [f for f in pg.frames if 'player.test' in f.url][0]
-    st = fr.evaluate("({m: v.muted, p: !v.paused})"); print(st)
-    assert st['m'] and st['p'], st
+    st = fr.evaluate("({m: v.muted, vol: v.volume, p: !v.paused})"); print(st)
+    # 11.1: not muted (some players then skip the sound track) but silent: volume 0
+    assert (not st['m']) and st['vol'] == 0 and st['p'], st
     print('EPS OK')
     b.close()
