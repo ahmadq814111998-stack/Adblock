@@ -1,10 +1,10 @@
 {
- "versionCode": 104,
- "versionName": "13.8",
- "notes": "🔧 تقديم ١٠ ثواني: بمشغّل مانع «« 10» يرجع (يسار) و«10 »» يقدّم (يمين)، وبالمواقع الضغطتين تقدّم ١٠ ثواني مرة وحدة بس (قبل كانت تصير ٢٠).",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/25ed452a17c24e436283ba972a6b8062d341e26d/updates/Mane3.apk",
+ "versionCode": 105,
+ "versionName": "13.9",
+ "notes": "🔧 «تقديم ١٠» بمشغّل مانع صار يقدّم فعلاً (قبل كان يرجع لنفس المقطع)، وإذا ضغطت كذا مرة ورا بعض تنجمع (٢٠، ٣٠…).",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/4c2f1661d10aa2d4f2d527038828f3e60e2452c9/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@25ed452a17c24e436283ba972a6b8062d341e26d/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@4c2f1661d10aa2d4f2d527038828f3e60e2452c9/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
