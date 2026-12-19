@@ -29,7 +29,10 @@ button{padding:0 20px;border-radius:26px;border:0;background:#0369A1;color:#fff;
 <form onsubmit="var q=document.getElementById('q').value.trim();if(q)location.href=(/^https?:\/\//.test(q)?q:(/^[^\s]+\.[^\s]{2,}$/.test(q)?'https://'+q:(window.__eng||'https://www.google.com/search?q=')+encodeURIComponent(q)));return false">
   <input id="q" placeholder="ابحث في جوجل أو اكتب رابط" autocomplete="off"><button>بحث</button>
 </form>
+<div id="local"></div>
 <div id="cont"></div>
+<div id="series"></div>
+<div id="top"></div>
 <div id="bms"></div>
 <h3 class="sec">🔗 مواقع</h3>
 <div class="g">
@@ -47,10 +50,10 @@ button{padding:0 20px;border-radius:26px;border:0;background:#0369A1;color:#fff;
   <a href="https://adblock.turtlecute.org"><span>🧪</span>فحص المانع</a>
 </div>
 <div class="tips">
-<b>⚡ السرعة:</b> شغّل الفيديو واضغط ⚡ تحت (من 0.25x لين 4x).<br>
+<b>⚡ السرعة و⛶ التكبير و📺 التلفزيون:</b> من ⋮ تحت.<br>
 <b>⛶ التكبير:</b> وضع السينما يخلي الفيديو يملا الشاشة، وتقدر تكبّره 1.3x و 1.6x. وتقدر تقرّب أي صفحة بإصبعين.<br>
 <b>📥 التحميل:</b> شغّل الفيديو، والرقم الأخضر على 📥 يعني لقى فيديو. واضغط ضغطة طويلة على أي رابط أو صورة.<br>
-<b>📺 التلفزيون:</b> اضغط 📺 واختار التلفزيون، ولازم يكون على نفس الواي فاي.<br>
+<b>📚 كل الحلقات:</b> 📥 ← كل الحلقات، تنزل حلقة حلقة بالترتيب، وتقدر تطلع من المتصفح.<br>
 <b>🖼️ النافذة الصغيرة:</b> وانت تشوف فيديو، اطلع من المتصفح، والفيديو بيكمّل في نافذة صغيرة فوق البرامج.<br>
 <b>🎧 الصوت بالخلفية:</b> تقدر تقفل الشاشة والصوت يكمّل.<br>
 <b>⧉ التبويبات و⭐ المفضلة:</b> من فوق ومن ⋮.
@@ -60,7 +63,12 @@ button{padding:0 20px;border-radius:26px;border:0;background:#0369A1;color:#fff;
   function esc(x){return String(x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   var d={};try{d=JSON.parse(MB.home())}catch(e){}
   if(d.engine)window.__eng=d.engine;
-  if(d.cont&&d.cont.length){document.getElementById('cont').innerHTML='<h3 class="sec">▶ كمّل المشاهدة</h3>'+d.cont.map(function(x){return '<a class="li" href="'+esc(x.u)+'"><b>'+esc(x.t)+'</b><span>⏱ '+esc(x.p)+'</span></a>'}).join('')}
+  function act(w,a){try{MB.homeAct(w,a||'')}catch(e){}}
+  window.__ha=act;
+  if(d.local){document.getElementById('local').innerHTML='<h3 class="sec">⏯️ كمّل المشاهدة</h3><a class="li" href="#" onclick="__ha(\'cont\');return false"><b>'+(d.local.v?'🔒 ':'')+esc(d.local.t)+'</b><span>⏱ '+esc(d.local.p)+'</span></a>'}
+  if(d.series&&d.series.length){document.getElementById('series').innerHTML='<h3 class="sec">📚 مسلسلاتي</h3><div class="g">'+d.series.slice(0,8).map(function(x,i){return '<a href="#" onclick="__ha(\''+(x.v?'vault':'dl')+'\',decodeURIComponent(\''+encodeURIComponent(x.n).replace(/'/g,'%27')+'\'));return false"><span>'+(x.v?'🔒':'📚')+'</span>'+esc(x.n.length>14?x.n.slice(0,14)+'…':x.n)+'</a>'}).join('')+'</div>'}
+  if(d.top&&d.top.length){document.getElementById('top').innerHTML='<h3 class="sec">⭐ تفتحها وايد</h3><div class="g">'+d.top.map(function(x){return '<a href="'+esc(x.u)+'"><span>🌐</span>'+esc(x.h.length>14?x.h.slice(0,14)+'…':x.h)+'</a>'}).join('')+'</div>'}
+  if(d.cont&&d.cont.length){document.getElementById('cont').innerHTML='<h3 class="sec">▶ كمّل بالمواقع</h3>'+d.cont.map(function(x){return '<a class="li" href="'+esc(x.u)+'"><b>'+esc(x.t)+'</b><span>⏱ '+esc(x.p)+'</span></a>'}).join('')}
   if(d.bm&&d.bm.length){document.getElementById('bms').innerHTML='<h3 class="sec">⭐ المفضلة</h3>'+d.bm.map(function(x){return '<a class="li" href="'+esc(x.u)+'"><b>⭐ '+esc(x.t)+'</b></a>'}).join('')}
 })();
 </script>

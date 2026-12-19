@@ -636,6 +636,32 @@ public class BrowserActivity extends Activity {
             }
             o.put("cont", cont);
             o.put("engine", engineUrl());
+            Object[] lw = lastWatching();
+            if (lw != null) {
+                int at = getSharedPreferences("b", 0).getInt("lp:" + lw[0], 0);
+                o.put("local", new org.json.JSONObject().put("t", ((String) lw[3]).isEmpty() ? shortEp((String) lw[0], "") : lw[3] + " • " + shortEp((String) lw[0], (String) lw[3])).put("p", tfmt(at / 1000.0)).put("v", (Boolean) lw[4]));
+            }
+            JSONArray ser = new JSONArray();
+            File[] vd = vaultDir().listFiles();
+            if (vd != null) for (File d : vd) if (d.isDirectory() && !d.getName().startsWith(".")) { File[] in = d.listFiles(); if (in != null && in.length > 0) ser.put(new org.json.JSONObject().put("n", d.getName()).put("c", in.length).put("v", true)); }
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Object[] f : savedFiles()) { String fo = (String) f[6]; if (!fo.isEmpty() && seen.add(fo)) ser.put(new org.json.JSONObject().put("n", fo).put("v", false)); }
+            o.put("series", ser);
+            // most visited sites (from the history)
+            Map<String, Integer> cnt = new HashMap<>(); Map<String, String> titleOf = new HashMap<>();
+            for (int i = 0; i < h.length(); i++) {
+                org.json.JSONObject x = h.optJSONObject(i);
+                String host = Uri.parse(x.optString("u")).getHost();
+                if (host == null || host.isEmpty()) continue;
+                host = host.replaceFirst("^(www|m)\\.", "");
+                cnt.put(host, cnt.containsKey(host) ? cnt.get(host) + 1 : 1);
+                if (!titleOf.containsKey(host)) titleOf.put(host, x.optString("u"));
+            }
+            List<Map.Entry<String, Integer>> top = new ArrayList<>(cnt.entrySet());
+            Collections.sort(top, new Comparator<Map.Entry<String, Integer>>() { public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) { return b.getValue() - a.getValue(); } });
+            JSONArray ts = new JSONArray();
+            for (int i = 0; i < Math.min(8, top.size()); i++) if (top.get(i).getValue() >= 3) ts.put(new org.json.JSONObject().put("h", top.get(i).getKey()).put("u", "https://" + top.get(i).getKey()));
+            o.put("top", ts);
             return o.toString();
         } catch (Exception e) { return "{}"; }
     }
@@ -1108,6 +1134,7 @@ public class BrowserActivity extends Activity {
         whyIntent(i);
         h.postDelayed(new Runnable() { public void run() { epResume(false); } }, 5000);   // closed mid-series last time: carry on
         h.postDelayed(new Runnable() { public void run() { try { offerContinue(); } catch (Exception ignored) {} } }, 1500);
+        h.postDelayed(new Runnable() { public void run() { try { followCheck(); } catch (Exception ignored) {} } }, 20000);
         Why.onDm = new Runnable() { public void run() { h.postDelayed(new Runnable() { public void run() { if (epQueue == null) epAfter(); } }, 1500); } };   // closed mid-series last time: carry on
         loadTabs();
         if (i != null && i.getData() != null) { tabs.add(new Tab(i.getData().toString(), "")); curTab = tabs.size() - 1; }
@@ -1168,6 +1195,18 @@ public class BrowserActivity extends Activity {
             @JavascriptInterface public String home() {
                 String cu = curUrl;
                 return cu != null && cu.startsWith("file:///android_asset/") ? homeJson() : "{}";
+            }
+            @JavascriptInterface public void homeAct(final String what, final String arg) {
+                String cu = curUrl;
+                if (cu == null || !cu.startsWith("file:///android_asset/")) return;   // only our own start page
+                runOnUiThread(new Runnable() { public void run() {
+                    if ("cont".equals(what)) continueWatching(true);
+                    else if ("vault".equals(what)) vaultGate(new Runnable() { public void run() { File d = new File(vaultDir(), arg); if (d.isDirectory()) vaultSeries(d); else vaultList(); } });
+                    else if ("dl".equals(what)) seriesList(arg);
+                    else if ("vaultall".equals(what)) openVault();
+                    else if ("mine".equals(what)) openDownloads();
+                    else if ("downloads".equals(what)) downloadsNow();
+                }});
             }
             @JavascriptInterface public void frame(String u) {
                 if (u != null && u.startsWith("http")) frameSet.add(noFrag(u));
@@ -2064,20 +2103,68 @@ public class BrowserActivity extends Activity {
     }
 
     /** Built-in player for saved files (some phones have no video app, only casters). */
-    void playLocal(final Uri u, String name, final Runnable next) {
+    void playLocal(final Uri u, final String name, final Runnable next) {
         final android.app.Dialog dg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         final FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(Color.BLACK);
         final android.widget.VideoView vv = new android.widget.VideoView(this);
         box.addView(vv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        TextView x = new TextView(this);
-        x.setText("✕"); x.setTextColor(Color.WHITE); x.setTextSize(22); x.setPadding(px(16), px(10), px(16), px(10));
-        box.addView(x, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT));
-        final MediaController mc = new MediaController(this);
-        mc.setAnchorView(vv);
-        vv.setMediaController(mc);
         final int oldOr = getRequestedOrientation();
         final String key = "lp:" + name;
+        final android.media.MediaPlayer[] mpRef = {null};
+        final float[] speed = {1f};
+        final boolean[] locked = {false}, shown = {true};
+        // ---- controls (our own: bigger buttons, lock, speed, skip intro, next episode, swipe for light / sound)
+        final FrameLayout ctl = new FrameLayout(this);
+        ctl.setBackgroundColor(Color.parseColor("#66000000"));
+        box.addView(ctl, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(px(8), px(8), px(8), 0);
+        TextView x = ctlBtn("✕", 22);
+        TextView ttl = new TextView(this);
+        ttl.setText(shortEpFull(name)); ttl.setTextColor(Color.WHITE); ttl.setTextSize(15); ttl.setMaxLines(1); ttl.setPadding(px(8), 0, px(8), 0);
+        final TextView sp = ctlBtn("⚡ 1x", 15);
+        final TextView lock = ctlBtn("🔒", 20);
+        top.addView(x); top.addView(ttl, new LinearLayout.LayoutParams(0, -2, 1)); top.addView(sp); top.addView(lock);
+        ctl.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.HORIZONTAL); mid.setGravity(Gravity.CENTER);
+        TextView back10 = ctlBtn("⏪10", 24), fwd10 = ctlBtn("10⏩", 24);
+        final TextView pp = ctlBtn("⏸", 46);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, -2); ml.setMargins(px(22), 0, px(22), 0);
+        mid.addView(back10, ml); mid.addView(pp, ml); mid.addView(fwd10, ml);
+        ctl.addView(mid, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        LinearLayout bot = new LinearLayout(this);
+        bot.setOrientation(LinearLayout.VERTICAL); bot.setPadding(px(12), 0, px(12), px(12));
+        LinearLayout acts = new LinearLayout(this); acts.setOrientation(LinearLayout.HORIZONTAL); acts.setGravity(Gravity.CENTER_VERTICAL);
+        TextView intro = ctlBtn("⏩ تخطّي المقدمة", 14);
+        acts.addView(intro);
+        acts.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        TextView nx = ctlBtn("الحلقة الجاية ⏭️", 14);
+        if (next != null) acts.addView(nx);
+        bot.addView(acts);
+        LinearLayout sk = new LinearLayout(this); sk.setOrientation(LinearLayout.HORIZONTAL); sk.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView tNow = new TextView(this), tAll = new TextView(this);
+        tNow.setTextColor(Color.WHITE); tAll.setTextColor(Color.parseColor("#CBD5E1")); tNow.setTextSize(13); tAll.setTextSize(13);
+        tNow.setText("0:00"); tAll.setText("0:00");
+        final SeekBar bar = new SeekBar(this);
+        sk.addView(tNow); sk.addView(bar, new LinearLayout.LayoutParams(0, -2, 1)); sk.addView(tAll);
+        sk.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bot.addView(sk);
+        ctl.addView(bot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        final TextView unlock = ctlBtn("🔓", 22);
+        unlock.setVisibility(View.GONE);
+        box.addView(unlock, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
+        final TextView hint = new TextView(this);
+        hint.setTextColor(Color.WHITE); hint.setTextSize(22); hint.setPadding(px(18), px(10), px(18), px(10));
+        hint.setBackground(round(Color.parseColor("#99000000"), 14)); hint.setVisibility(View.GONE);
+        box.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        final Runnable hideHint = new Runnable() { public void run() { hint.setVisibility(View.GONE); } };
+        final Runnable autoHide = new Runnable() { public void run() { if (vv.isPlaying()) { ctl.setVisibility(View.GONE); shown[0] = false; } } };
+        final Runnable showCtl = new Runnable() { public void run() {
+            if (locked[0]) { unlock.setVisibility(View.VISIBLE); h.removeCallbacks(this); return; }
+            ctl.setVisibility(View.VISIBLE); shown[0] = true; h.removeCallbacks(autoHide); h.postDelayed(autoHide, 3500);
+        }};
         // VideoView throws its player away when the app goes to the background and reopens from 0,
         // so keep the position ourselves (every second) and save it (every 5s) for next time too.
         final int[] pos = {0, 0};
@@ -2089,11 +2176,23 @@ public class BrowserActivity extends Activity {
                     pos[0] = vv.getCurrentPosition();
                     if (++pos[1] % 5 == 0) getSharedPreferences("b", 0).edit().putInt(key, pos[0]).putLong("lt:" + key.substring(3), System.currentTimeMillis()).apply();
                 }
+                int d = vv.getDuration();
+                if (d > 0 && shown[0]) { bar.setMax(d); bar.setProgress(vv.getCurrentPosition()); tNow.setText(tfmt(vv.getCurrentPosition() / 1000.0)); tAll.setText(tfmt(d / 1000.0)); }
+                pp.setText(vv.isPlaying() ? "⏸" : "▶️");
             } catch (Exception e) { }
-            h.postDelayed(this, 1000);
+            h.postDelayed(this, 500);
         }};
-        h.postDelayed(tick, 1000);
+        h.postDelayed(tick, 500);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean user) { if (user) { tNow.setText(tfmt(p / 1000.0)); } }
+            public void onStartTrackingTouch(SeekBar s) { h.removeCallbacks(autoHide); }
+            public void onStopTrackingTouch(SeekBar s) { vv.seekTo(s.getProgress()); h.postDelayed(autoHide, 3500); }
+        });
+        final Runnable applySpeed = new Runnable() { public void run() {
+            try { if (Build.VERSION.SDK_INT >= 23 && mpRef[0] != null) mpRef[0].setPlaybackParams(mpRef[0].getPlaybackParams().setSpeed(speed[0])); } catch (Exception e) { }
+        }};
         vv.setOnPreparedListener(new android.media.MediaPlayer.OnPreparedListener() { public void onPrepared(android.media.MediaPlayer mp) {
+            mpRef[0] = mp;
             if (mp.getDuration() > 0) getSharedPreferences("b", 0).edit().putInt("ld:" + key.substring(3), mp.getDuration()).apply();
             if (mp.getVideoWidth() > mp.getVideoHeight()) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             boolean back = pos[0] > 0;
@@ -2102,20 +2201,95 @@ public class BrowserActivity extends Activity {
                 mp.seekTo(at);
                 if (!back) toast("▶ كمّلت من " + tfmt(at / 1000.0));
             }
-            vv.start(); mc.show(3000);
+            vv.start();
+            if (speed[0] != 1f) applySpeed.run();
+            showCtl.run();
         }});
+        final View.OnClickListener seekBy = new View.OnClickListener() { public void onClick(View v) {
+            int d = ((TextView) v).getText().toString().startsWith("⏪") ? -10000 : 10000;
+            vv.seekTo(Math.max(0, vv.getCurrentPosition() + d)); showCtl.run();
+        }};
+        back10.setOnClickListener(seekBy); fwd10.setOnClickListener(seekBy);
+        pp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (vv.isPlaying()) vv.pause(); else vv.start(); showCtl.run(); } });
+        sp.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            float[] all = {1f, 1.25f, 1.5f, 2f, 0.75f};
+            int k = 0; for (int i = 0; i < all.length; i++) if (all[i] == speed[0]) k = i;
+            speed[0] = all[(k + 1) % all.length];
+            sp.setText("⚡ " + (speed[0] == (int) speed[0] ? String.valueOf((int) speed[0]) : String.valueOf(speed[0])) + "x");
+            if (Build.VERSION.SDK_INT >= 23) applySpeed.run(); else toast("السرعة تحتاج أندرويد أحدث");
+            showCtl.run();
+        }});
+        intro.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            int skip = introFor(pageHost) > 0 ? (int) (introFor(pageHost) * 1000) : 85000;
+            vv.seekTo(Math.min(Math.max(0, vv.getDuration() - 5000), vv.getCurrentPosition() + skip));
+            hint.setText("⏩ +" + (skip / 1000) + " ث"); hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 900);
+            showCtl.run();
+        }});
+        nx.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            dg.dismiss();
+            if (next != null) h.postDelayed(new Runnable() { public void run() { next.run(); } }, 400);
+        }});
+        lock.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            locked[0] = true; ctl.setVisibility(View.GONE); shown[0] = false; unlock.setVisibility(View.VISIBLE);
+            toast("🔒 الشاشة مقفولة • اضغط 🔓 عشان تفتحها");
+            h.postDelayed(new Runnable() { public void run() { if (locked[0]) unlock.setVisibility(View.GONE); } }, 2500);
+        }});
+        unlock.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { locked[0] = false; unlock.setVisibility(View.GONE); showCtl.run(); } });
+        // gestures: tap = show/hide, double tap sides = ±10s, swipe up/down: left = light, right = sound
+        final android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        final float[] acc = {0};
+        final android.view.GestureDetector gd = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(android.view.MotionEvent e) { acc[0] = 0; return true; }
+            @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e) {
+                if (locked[0]) { unlock.setVisibility(View.VISIBLE); h.postDelayed(new Runnable() { public void run() { if (locked[0]) unlock.setVisibility(View.GONE); } }, 2500); return true; }
+                if (shown[0]) { ctl.setVisibility(View.GONE); shown[0] = false; } else showCtl.run();
+                return true;
+            }
+            @Override public boolean onDoubleTap(android.view.MotionEvent e) {
+                if (locked[0]) return true;
+                float w = box.getWidth();
+                if (e.getX() < w / 3) { vv.seekTo(Math.max(0, vv.getCurrentPosition() - 10000)); hint.setText("⏪ 10"); }
+                else if (e.getX() > w * 2 / 3) { vv.seekTo(vv.getCurrentPosition() + 10000); hint.setText("10 ⏩"); }
+                else { if (vv.isPlaying()) vv.pause(); else vv.start(); hint.setText(vv.isPlaying() ? "▶️" : "⏸"); }
+                hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 700);
+                return true;
+            }
+            @Override public boolean onScroll(android.view.MotionEvent a, android.view.MotionEvent b, float dx, float dy) {
+                if (locked[0] || a == null || Math.abs(dy) < Math.abs(dx)) return false;
+                float hgt = Math.max(1, box.getHeight());
+                if (a.getX() < box.getWidth() / 2f) {   // light
+                    WindowManager.LayoutParams lp = dg.getWindow().getAttributes();
+                    float cur = lp.screenBrightness < 0 ? 0.5f : lp.screenBrightness;
+                    lp.screenBrightness = Math.max(0.02f, Math.min(1f, cur + dy / hgt));
+                    dg.getWindow().setAttributes(lp);
+                    hint.setText("🔆 " + (int) (lp.screenBrightness * 100) + "%");
+                } else {                                 // sound
+                    acc[0] += dy / hgt * am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) * 1.5f;
+                    if (Math.abs(acc[0]) >= 1) {
+                        int v = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) + (int) acc[0];
+                        acc[0] -= (int) acc[0];
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.max(0, Math.min(am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), v)), 0);
+                    }
+                    hint.setText("🔊 " + am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)) + "%");
+                }
+                hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 800);
+                return true;
+            }
+        });
+        View.OnTouchListener touch = new View.OnTouchListener() { public boolean onTouch(View v, android.view.MotionEvent e) { gd.onTouchEvent(e); return true; } };
+        box.setOnTouchListener(touch);
+        ctl.setOnTouchListener(touch);
         vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { public void onCompletion(android.media.MediaPlayer mp) {
             pos[0] = -1; live[0] = false; dg.dismiss();
             watched(u, key.substring(3));
             if (next != null) h.postDelayed(new Runnable() { public void run() { next.run(); } }, 600);
         }});
         vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() { public boolean onError(android.media.MediaPlayer mp, int a, int b) {
-            dg.dismiss(); msg("▶️ ما اشتغل", "التلفون ما يقدر يشغّل هالملف.\n\nنزّل برنامج VLC من المتجر وافتحه من «↗️ افتح ببرنامج ثاني»."); return true;
+            dg.dismiss(); msg("▶️ ما اشتغل", "التلفون ما يقدر يشغّل هالملف.\n\nجرّب «🔧 صلّح الصوت» من قائمة الحلقة، أو افتحه ببرنامج ثاني."); return true;
         }});
         x.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); } });
-        box.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (mc.isShowing()) mc.hide(); else mc.show(3000); } });
         dg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { public void onDismiss(android.content.DialogInterface d) {
-            live[0] = false; h.removeCallbacks(tick);
+            live[0] = false; h.removeCallbacks(tick); h.removeCallbacks(autoHide);
             if (pos[0] != -1) try {
                 int p = vv.isPlaying() ? vv.getCurrentPosition() : pos[0], dur = vv.getDuration();
                 if (dur > 0 && p >= dur - Math.max(60000, dur / 20)) { pos[0] = -1; watched(u, key.substring(3)); }   // closed during the end credits = finished
@@ -2130,6 +2304,105 @@ public class BrowserActivity extends Activity {
         vv.setVideoURI(u);
     }
 
+    TextView ctlBtn(String t, float size) {
+        TextView b = new TextView(this);
+        b.setText(t); b.setTextColor(Color.WHITE); b.setTextSize(size); b.setGravity(Gravity.CENTER);
+        b.setPadding(px(12), px(8), px(12), px(8));
+        return b;
+    }
+
+    /** "Ted Lasso الموسم الثاني • الحلقة 3" from "03 - Ted Lasso الموسم الثاني الحلقة 3.mp4" */
+    static String shortEpFull(String name) {
+        String n = name.replaceAll("^\\d{2,3} - ", "");
+        int dot = n.lastIndexOf('.'); if (dot > 0) n = n.substring(0, dot);
+        return n.replace(" الحلقة ", " • الحلقة ");
+    }
+
+
+
+    // ---------- 💾 space ----------
+    long freeBytes() {
+        try { File d = getExternalFilesDir(null); if (d == null) d = getFilesDir(); return new android.os.StatFs(d.getPath()).getAvailableBytes(); } catch (Exception e) { return -1; }
+    }
+
+    // ---------- 🐞 report: everything I need to fix it, ready to send ----------
+    void report() {
+        StringBuilder b = new StringBuilder(Crash.report(this, ""));
+        b.append("\n— المتصفح —\n").append("الصفحة: ").append(pageHost).append('\n');
+        org.json.JSONObject j = epJob();
+        if (j != null) b.append("الحلقات: ").append(j.optString("f")).append(" • باقي ").append(epRemaining(j).size()).append(epQueue != null ? " • شغّال " + (epIdx + 1) + "/" + epQueue.size() : "").append('\n');
+        for (DlState.Item i : DlState.NOW.values()) b.append("يتحمّل: ").append(i.kind).append(' ').append(i.name).append(' ').append(i.total > 0 ? i.done * 100 / i.total + "%" : "").append('\n');
+        b.append("آخر الأخطاء:\n").append(getSharedPreferences("b", 0).getString("faillog", "ما في")).append('\n');
+        b.append("خزنة: ").append(vaultFiles().length).append(" • فاضي ").append(mb(freeBytes())).append(" • VLC ").append(vlcHere() ? "موجود" : "لا").append('\n');
+        final String txt = b.length() > 12000 ? b.substring(0, 12000) : b.toString();
+        new AlertDialog.Builder(this).setTitle("🐞 بلّغ عن مشكلة")
+            .setMessage("جهّزت لك تقرير فيه نسخة البرنامج والتلفون وآخر الأخطاء (بدون مواقعك ولا ملفاتك).\n\nأرسله لـClaude بالمحادثة، وقول له شنو صار.")
+            .setPositiveButton("📤 أرسل", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, txt), "أرسل التقرير"));
+            }})
+            .setNeutralButton("🔗 انسخه", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ copy(txt); }})
+            .setNegativeButton("إلغاء", null).show();
+    }
+
+    // ---------- 🔔 follow a series: new episodes come by themselves ----------
+    JSONArray follows() { try { return new JSONArray(getSharedPreferences("b", 0).getString("follow", "[]")); } catch (Exception e) { return new JSONArray(); } }
+
+    boolean following(String folder) {
+        JSONArray a = follows();
+        for (int i = 0; i < a.length(); i++) if (folder.equals(a.optJSONObject(i).optString("f"))) return true;
+        return false;
+    }
+
+    void follow(String folder, boolean on) {
+        JSONArray a = follows(), out = new JSONArray();
+        for (int i = 0; i < a.length(); i++) if (!folder.equals(a.optJSONObject(i).optString("f"))) out.put(a.optJSONObject(i));
+        String src = getSharedPreferences("b", 0).getString("srcurl:" + folder, "");
+        if (on) {
+            if (src.isEmpty()) { toast("افتح صفحة المسلسل ونزّل منه «كل الحلقات» مرة، بعدين فعّل المتابعة"); return; }
+            try { out.put(new org.json.JSONObject().put("f", folder).put("u", src).put("t", 0)); } catch (Exception ignored) {}
+            toast("🔔 تابعت " + folder + " • أي حلقة جديدة تنزل للخزنة بروحها");
+        } else toast("🔕 وقّفت متابعة " + folder);
+        getSharedPreferences("b", 0).edit().putString("follow", out.toString()).apply();
+    }
+
+    /** Once every 6 hours, when the browser is open: look at each followed series' page for episodes he doesn't have. */
+    void followCheck() {
+        if (epQueue != null) return;
+        final JSONArray a = follows();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < a.length(); i++) {
+            final org.json.JSONObject f = a.optJSONObject(i);
+            if (now - f.optLong("t") < 6 * 3600000L) continue;
+            try { f.put("t", now); getSharedPreferences("b", 0).edit().putString("follow", a.toString()).apply(); } catch (Exception ignored) {}
+            final WebView probe = new WebView(this);
+            setupGrab(probe);
+            rootView.addView(probe, 0, new FrameLayout.LayoutParams(1, 1));
+            probe.loadUrl(f.optString("u"));
+            h.postDelayed(new Runnable() { public void run() {
+                probe.evaluateJavascript("window.__eplist?__eplist():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
+                    try { rootView.removeView(probe); probe.destroy(); } catch (Exception ignored) {}
+                    List<String[]> eps = parseEps(v);
+                    String folder = f.optString("f");
+                    Set<Integer> have = haveNums(savedFiles(), folder);
+                    List<String[]> miss = new ArrayList<>();
+                    for (String[] e : eps) { String x = e[2].replaceAll("[^0-9]", ""); if (!x.isEmpty() && !have.contains(Integer.parseInt(x))) miss.add(e); }
+                    if (miss.isEmpty() || epQueue != null) { h.postDelayed(new Runnable() { public void run() { followCheck(); } }, 2000); return; }
+                    boolean wasVault = getSharedPreferences("b", 0).getBoolean("dl_vault", false);
+                    getSharedPreferences("b", 0).edit().putBoolean("dl_vault", true).apply();   // followed series go to the vault
+                    if (!wasVault) toast("🔒 التحميل الجديد صار يروح للخزنة");
+                    try {
+                        JSONArray ja = new JSONArray();
+                        for (String[] e : eps) { String x = e[2].replaceAll("[^0-9]", ""); boolean got = !x.isEmpty() && have.contains(Integer.parseInt(x));
+                            ja.put(new org.json.JSONObject().put("u", e[0]).put("t", e[1]).put("n", e[2]).put("s", got ? "ok" : "")); }
+                        epPut(new org.json.JSONObject().put("f", folder).put("eps", ja).put("tries", 0).put("paused", false));
+                    } catch (Exception ignored) {}
+                    Why.notifyDone(BrowserActivity.this, "🔔 " + miss.size() + " حلقة جديدة: " + folder, "تنزل الحين للخزنة بالترتيب");
+                    epRun(miss, folder);
+                }});
+            }}, 9000);
+            return;   // one at a time
+        }
+    }
 
     // ---------- 🔍 search the vault ----------
     void vaultSearch() {
@@ -2466,7 +2739,9 @@ public class BrowserActivity extends Activity {
         rows.add(rowOf("🗑️ احذف الحلقة لما أخلصها", "ترجع من ♻️ المحذوفة لين ٣ أيام", delWatched() ? "on" : "off", null));
         final int nd = dirs.size(), nf = files.size();
         int total = vaultFiles().length;
-        sheet("🔒 الخزنة", total + " فيديو" + (dirs.isEmpty() ? "" : " • " + dirs.size() + " مسلسل"), null, grid, rows, new SheetCb() {
+        long vb = 0; for (File f : vaultFiles()) vb += f.length();
+        long fr = freeBytes();
+        sheet("🔒 الخزنة", total + " فيديو" + (dirs.isEmpty() ? "" : " • " + dirs.size() + " مسلسل") + "\n💾 الخزنة " + mb(vb) + (fr > 0 ? " • فاضي بالتلفون " + mb(fr) + (fr < 2L * 1024 * 1024 * 1024 ? " ⚠️" : "") : ""), null, grid, rows, new SheetCb() {
             public void grid(int i) {
                 if (i == 0) vaultSearch();
                 else if (i == 1) continueWatching(true);
@@ -2592,6 +2867,9 @@ public class BrowserActivity extends Activity {
             String ic = pr.startsWith("✅") ? "✅ " : pr.startsWith("⏯") ? "⏯️ " : "🎬 ";
             rows.add(rowOf(ic + shortEp(l.get(k).getName(), dir.getName()), fileSub(l.get(k)), null, k == 0 ? "الحلقات" : null));
         }
+        final boolean fol = following(dir.getName());
+        rows.add(0, rowOf("🔔 تابع المسلسل", "أي حلقة جديدة تنزل بروحها للخزنة", fol ? "on" : "off", "🔔"));
+        if (rows.size() > 1) rows.set(1, rowOf(rows.get(1)[0], rows.get(1)[1], null, "الحلقات"));
         String busy = epBusy(dir.getName()).trim();
         String where = seriesWhere(dir).replace("\n", "").trim();
         sheet("📚 " + dir.getName(), l.size() + " حلقة" + (where.isEmpty() ? "" : "  •  " + where) + (busy.isEmpty() ? "" : "  •  " + busy),
@@ -2606,7 +2884,7 @@ public class BrowserActivity extends Activity {
                 else if (w == 2) sendFiles(l, dir.getName());
                 else moveManyOut(l);
             }
-            public void row(int i) { vaultActions(l.get(i), l, i); }
+            public void row(int i) { if (i == 0) { follow(dir.getName(), !fol); vaultSeries(dir); } else vaultActions(l.get(i - 1), l, i - 1); }
         });
     }
 
@@ -3095,6 +3373,17 @@ public class BrowserActivity extends Activity {
                 List<String[]> pick = new ArrayList<>();
                 for (int k = 0; k < eps.size(); k++) if (on[k]) pick.add(eps.get(k));
                 if (pick.isEmpty()) { toast("ما اخترت شي"); return; }
+                final List<String[]> fp = pick;
+                long need = pick.size() * 750L * 1024 * 1024, free = freeBytes();
+                if (free > 0 && need > free - 300L * 1024 * 1024) {
+                    new AlertDialog.Builder(BrowserActivity.this).setTitle("💾 المساحة ما تكفي")
+                        .setMessage(pick.size() + " حلقة تحتاج تقريباً " + mb(need) + "، وباقي بتلفونك " + mb(free) + ".\n\nفضّي مساحة (احذف حلقات شفتها) أو اختار حلقات أقل.")
+                        .setPositiveButton("نزّل اللي يكفي", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                            int n = (int) Math.max(1, (freeBytes() - 300L * 1024 * 1024) / (750L * 1024 * 1024));
+                            epBegin(new ArrayList<>(fp.subList(0, Math.min(n, fp.size()))));
+                        }}).setNegativeButton("إلغاء", null).show();
+                    return;
+                }
                 epBegin(pick);
             }})
             .setNeutralButton("بدون شي", null)
@@ -3443,7 +3732,12 @@ public class BrowserActivity extends Activity {
         epRun(todo, folder);
     }
 
+    boolean epKeep;
+
     void epRun(List<String[]> l, String folder) {
+        if (!epKeep) { DlService.on(this); epKeep = true; }   // keeps the phone awake for the "finding" part too
+        try { org.json.JSONObject j = epJob(); if (j != null && web.getUrl() != null && web.getUrl().startsWith("http") && !getSharedPreferences("b", 0).contains("srcurl:" + folder))
+            getSharedPreferences("b", 0).edit().putString("srcurl:" + folder, web.getUrl()).apply(); } catch (Exception ignored) {}
         epFolder = folder;
         epQueue = l; epIdx = -1; epOk = 0; epFailed.clear();
         grabSite = site(Uri.parse(l.get(0)[0]).getHost());
@@ -3466,7 +3760,7 @@ public class BrowserActivity extends Activity {
         epChip.setVisibility(View.VISIBLE);
         epChip.bringToFront();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        toast("📚 بديت • حلقة حلقة: ألقاها، أنزّلها، وبعدين اللي بعدها • خل المتصفح مفتوح");
+        toast("📚 بديت • حلقة حلقة • تقدر تطلع من المتصفح، يكمّل بروحه");
         epNext();
     }
 
@@ -3608,13 +3902,14 @@ public class BrowserActivity extends Activity {
         if (epQueue == null) return;
         new AlertDialog.Builder(this).setTitle("📚 تحميل الحلقات")
             .setMessage("وصلت " + (epIdx + 1) + " من " + epQueue.size() + "\nبديت تحميل: " + epOk + (epFailed.isEmpty() ? "" : "\nما لقيتها: " + epFailed.size())
-                + "\n\nأنزّلها وحدة وحدة عشان السيرفر ما يزحم. خل المتصفح مفتوح لين تخلص كلها.")
+                + "\n\nأنزّلها وحدة وحدة عشان السيرفر ما يزحم. تقدر تطلع من المتصفح، يكمّل بروحه.")
             .setPositiveButton("كمّل", null)
             .setNegativeButton("⏹️ وقّف", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) { epStop(true); } })
             .show();
     }
 
     void epStop(boolean user) {
+        if (epKeep) { epKeep = false; DlService.off(this); }
         h.removeCallbacks(epTick);
         h.removeCallbacks(epWait); epWaiting = null;
         boolean was = epQueue != null;
@@ -3669,6 +3964,7 @@ public class BrowserActivity extends Activity {
             @JavascriptInterface public String bright(float d) { return ""; }
             @JavascriptInterface public String vol(float d) { return ""; }
             @JavascriptInterface public String home() { return "{}"; }
+            @JavascriptInterface public void homeAct(String what, String arg) {}
             @JavascriptInterface public void zapped(String host, String sel) {}
         }, "MB");
         g.setWebViewClient(new WebViewClient() {
@@ -3800,10 +4096,11 @@ public class BrowserActivity extends Activity {
             "🎧 الصوت بالخلفية: " + (bgOn() ? "شغّال ✅" : "طافي"),
             "🖼️ نافذة صغيرة تلقائية لما تطلع: " + (pipOn() ? "شغّالة ✅" : "طافية"),
             isStealth() ? "🛡️ رجّع المنع العادي لهالموقع" : "🥷 الوضع الخفي لهالموقع (إذا قال طفّ المانع)",
+            "🔞 اسمح بأفلام ومحتوى +18: " + (Adult.on(this) ? "شغّال ✅" : "طافي"),
             "🙈 فلتر المحتوى (الرقص وغيره)",
             "🔄 تحديث", "📤 شارك الرابط", "🔗 انسخ الرابط",
             desktop ? "📱 وضع الجوال" : "🖥️ وضع الكمبيوتر",
-            "🔠 حجم الخط", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🧹 امسح الكوكيز والكاش"));
+            "🔠 حجم الخط", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🐞 بلّغ عن مشكلة", "🧹 امسح الكوكيز والكاش"));
         items.removeAll(Collections.singleton(""));
         menuSheet(items, menuSettingsNext);
         menuSettingsNext = false;
@@ -3814,6 +4111,14 @@ public class BrowserActivity extends Activity {
     void menuDo(String it) {
             final String cur = web.getUrl() == null ? "" : web.getUrl();
             android.content.SharedPreferences bp = getSharedPreferences("b", 0);
+            if (it.startsWith("🔞")) {
+                boolean on = !Adult.on(this);
+                Adult.set(this, on);
+                toast(on ? "🔞 انسمح • البحث الآمن والفلاتر طافية" : "🛡️ رجعت الحماية مثل ما كانت");
+                h.postDelayed(new Runnable() { public void run() { try { web.reload(); } catch (Exception ignored) {} } }, 2500);
+                return;
+            }
+            if (it.startsWith("🐞")) { report(); return; }
             if (it.startsWith("📥 التحميلات")) { downloadsNow(); return; }
             if (it.startsWith("⏯️ كمّل")) { continueWatching(true); return; }
             if (it.startsWith("⚡ سرعة")) { speedDialog(); return; }
@@ -3906,7 +4211,7 @@ public class BrowserActivity extends Activity {
         {"🎬 الفيديو", "👆👆", "👉", "▶️ الحلقة", "🎬 قفز", "⏭️ تخطّي", "⏲️", "🎧", "🖼️ نافذة صغيرة تلقائية", "🚫 اخفي", "🎬 شغّل فيديوهاتي"},
         {"📥 التحميل", "⚡"},
         {"🎨 الشكل", "🌙", "🖼️ توفير", "🔠", "📱", "🖥️"},
-        {"🛡️ الخصوصية والمواقع", "🧹 امسح السجل", "🥷", "🛡️ رجّع", "🙈", "🧩", "🔎"}};
+        {"🛡️ الخصوصية والمواقع", "🔞", "🧹 امسح السجل", "🥷", "🛡️ رجّع", "🙈", "🧩", "🔎"}};
 
     static String quickKey(String it) { for (String[] q : QUICK) if (it.startsWith(q[0])) return q[0]; return null; }
 
@@ -4045,12 +4350,12 @@ public class BrowserActivity extends Activity {
         box.addView(set, sl);
         set.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { dg.dismiss(); menuSettingsNext = true; menuDialog(); } });
         boolean head = false;
-        for (String it : items) if (quickKey(it) == null && settingsGroup(it) < 0 && !it.startsWith("🛡️ المانع") && !it.startsWith("📤 شارك مانع") && !it.startsWith("🧹 امسح الكوكيز")) {
+        for (String it : items) if (quickKey(it) == null && settingsGroup(it) < 0 && !it.startsWith("🛡️ المانع") && !it.startsWith("📤 شارك مانع") && !it.startsWith("🧹 امسح الكوكيز") && !it.startsWith("🐞")) {
             if (!head) { sheetHead(box, "📄 هالصفحة"); head = true; }
             sheetRow(box, it, dg, false);
         }
         sheetHead(box, "🛡️ مانع");
-        for (String it : items) if (it.startsWith("🛡️ المانع") || it.startsWith("📤 شارك مانع") || it.startsWith("🧹 امسح الكوكيز")) sheetRow(box, it, dg, false);
+        for (String it : items) if (it.startsWith("🛡️ المانع") || it.startsWith("📤 شارك مانع") || it.startsWith("🐞") || it.startsWith("🧹 امسح الكوكيز")) sheetRow(box, it, dg, false);
         dg.show();
     }
 

@@ -83,6 +83,11 @@ public class Why extends BroadcastReceiver {
     public static void notifyFail(Context c, String name, String reason) {
         if (reason != null && reason.contains("وقّفته")) return;   // he stopped it himself
         try {
+            android.content.SharedPreferences sp = c.getSharedPreferences("b", 0);
+            String lg = new java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.US).format(new java.util.Date()) + " " + name + ": " + (reason == null ? "" : reason.split("\n")[0]) + "\n" + sp.getString("faillog", "");
+            sp.edit().putString("faillog", lg.length() > 1500 ? lg.substring(0, 1500) : lg).apply();
+        } catch (Exception ignored) {}
+        try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             Notification.Builder nb;
             if (Build.VERSION.SDK_INT >= 26) {
