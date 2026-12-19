@@ -665,8 +665,9 @@
       var v = mainVideo(), now = Date.now();
       if (window.__dtap !== false && v && now - lastTap < 320 && Math.abs(tapX - lastX) < 60) {
         var r = v.getBoundingClientRect(), rel = (tapX - r.left) / r.width;
-        if (rel < 0.33) { window.__seek(-10); bubble('⏪ 10'); }
-        else if (rel > 0.67) { window.__seek(10); bubble('⏩ 10'); }
+        e.stopPropagation();   // the site's own player also jumps 10s on a double tap: only ours, once (was +20 and two "10" bubbles)
+        if (rel < 0.33) { window.__seek(-10); bubble('« 10-'); }
+        else if (rel > 0.67) { window.__seek(10); bubble('+10 »'); }
         else { if (v.paused) { v.play(); bubble('▶'); } else { v.pause(); bubble('⏸'); } }
         bubT = setTimeout(function () { if (bub) bub.style.display = 'none'; }, 600);
         lastTap = 0;

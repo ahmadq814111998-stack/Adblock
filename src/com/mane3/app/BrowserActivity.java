@@ -2130,7 +2130,10 @@ public class BrowserActivity extends Activity {
         ctl.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.HORIZONTAL); mid.setGravity(Gravity.CENTER);
-        TextView back10 = ctlBtn("⏪10", 24), fwd10 = ctlBtn("10⏩", 24);
+        // back on the LEFT, forward on the RIGHT whatever the phone's language (in Arabic the row flipped and both read "10")
+        mid.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        TextView back10 = ctlBtn("« 10", 26), fwd10 = ctlBtn("10 »", 26);
+        back10.setTag(-10000); fwd10.setTag(10000);
         final TextView pp = ctlBtn("⏸", 46);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, -2); ml.setMargins(px(22), 0, px(22), 0);
         mid.addView(back10, ml); mid.addView(pp, ml); mid.addView(fwd10, ml);
@@ -2207,7 +2210,7 @@ public class BrowserActivity extends Activity {
             showCtl.run();
         }});
         final View.OnClickListener seekBy = new View.OnClickListener() { public void onClick(View v) {
-            int d = ((TextView) v).getText().toString().startsWith("⏪") ? -10000 : 10000;
+            int d = (Integer) v.getTag();
             vv.seekTo(Math.max(0, vv.getCurrentPosition() + d)); showCtl.run();
         }};
         back10.setOnClickListener(seekBy); fwd10.setOnClickListener(seekBy);
@@ -2249,8 +2252,8 @@ public class BrowserActivity extends Activity {
             @Override public boolean onDoubleTap(android.view.MotionEvent e) {
                 if (locked[0]) return true;
                 float w = box.getWidth();
-                if (e.getX() < w / 3) { vv.seekTo(Math.max(0, vv.getCurrentPosition() - 10000)); hint.setText("⏪ 10"); }
-                else if (e.getX() > w * 2 / 3) { vv.seekTo(vv.getCurrentPosition() + 10000); hint.setText("10 ⏩"); }
+                if (e.getX() < w / 3) { vv.seekTo(Math.max(0, vv.getCurrentPosition() - 10000)); hint.setText("« 10-"); }
+                else if (e.getX() > w * 2 / 3) { vv.seekTo(vv.getCurrentPosition() + 10000); hint.setText("+10 »"); }
                 else { if (vv.isPlaying()) vv.pause(); else vv.start(); hint.setText(vv.isPlaying() ? "▶️" : "⏸"); }
                 hint.setVisibility(View.VISIBLE); h.removeCallbacks(hideHint); h.postDelayed(hideHint, 700);
                 return true;
