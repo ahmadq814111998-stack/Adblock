@@ -1,6 +1,6 @@
 {
-  "versionCode": 71,
-  "versionName": "10.5",
-  "notes": "🔧 إشعار «نزلت كل الحلقات» صار يقول المكان الصح (الخزنة أو فيديوهاتي).",
+  "versionCode": 72,
+  "versionName": "10.6",
+  "notes": "🔧 «نزلت كل الحلقات» ما يطلع إلا لما تخلص فعلاً كل حلقة (حتى اللي تنزل بالتحميل العادي)، وقائمة المسلسل تبين «⏳ يتحمّل: الحلقة …» للي للحين تنزل.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

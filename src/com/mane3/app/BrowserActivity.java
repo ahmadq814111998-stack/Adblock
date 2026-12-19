@@ -1106,7 +1106,8 @@ public class BrowserActivity extends Activity {
 
         Intent i = getIntent();
         whyIntent(i);
-        h.postDelayed(new Runnable() { public void run() { epResume(false); } }, 5000);   // closed mid-series last time: carry on
+        h.postDelayed(new Runnable() { public void run() { epResume(false); } }, 5000);
+        Why.onDm = new Runnable() { public void run() { h.postDelayed(new Runnable() { public void run() { if (epQueue == null) epAfter(); } }, 1500); } };   // closed mid-series last time: carry on
         loadTabs();
         if (i != null && i.getData() != null) { tabs.add(new Tab(i.getData().toString(), "")); curTab = tabs.size() - 1; }
         if (tabs.isEmpty()) { tabs.add(new Tab(HOME, "")); curTab = 0; }
@@ -1786,14 +1787,14 @@ public class BrowserActivity extends Activity {
             if (Why.blockedHost(u) != null) { epMark(epKey, false); showWhy(shown, Why.explain("", u), u); return; }
             if (u.startsWith("blob:") || u.startsWith("data:")) { epMark(epKey, false); showWhy(shown, "هالفيديو مخزّن داخل الصفحة نفسها (blob)، فما له رابط ينحمل.\n👈 شغّل الفيديو واضغط 📥 من فوق عشان ألقى رابط البث نفسه.", null); return; }
             final boolean video = nice != null;
-            if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { dmEnqueue(u, name, mime, ck, ua, referer); epMark(epKey, true); return; }
+            if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { epMarkDm(epKey, dmEnqueue(u, name, mime, ck, ua, referer)); return; }
             Map<String, String> h = new HashMap<>();
             h.put("User-Agent", ua);
             if (ck != null) h.put("Cookie", ck);
             if (referer != null && referer.startsWith("http")) { h.put("Referer", referer); h.put("Origin", Uri.parse(referer).getScheme() + "://" + Uri.parse(referer).getHost()); }
             if (epKey == null) toast(vaultDl() ? "⚡ بدا التحميل للخزنة 🔒" : "⚡ بدا التحميل • التقدّم بالإشعارات");
             FastDownloader.start(this, u, name, mime, h, video, new FastDownloader.Fallback() { public void run() {
-                runOnUiThread(new Runnable() { public void run() { dmEnqueue(u, name, mime, ck, ua, referer); epMark(epKey, true); } });
+                runOnUiThread(new Runnable() { public void run() { epMarkDm(epKey, dmEnqueue(u, name, mime, ck, ua, referer)); } });
             }}, new FastDownloader.Done() { public void on(final String m) {
                 runOnUiThread(new Runnable() { public void run() {
                     epMark(epKey, !m.startsWith("❌"));
@@ -1822,7 +1823,7 @@ public class BrowserActivity extends Activity {
     }
 
     /** Plain system download (one connection): for servers without Range support and small files. */
-    void dmEnqueue(String u, String name, String mime, String ck, String ua, String referer) {
+    long dmEnqueue(String u, String name, String mime, String ck, String ua, String referer) {
         try {
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u));
             if (ck != null) r.addRequestHeader("Cookie", ck);
@@ -1836,9 +1837,10 @@ public class BrowserActivity extends Activity {
             if (v) { vaultDir(); FastDownloader.vaultDir(this, sp[0]); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE); }
             else { if (Build.VERSION.SDK_INT < 29) FastDownloader.pubDir(sp[0]); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name); }
             if (mime != null) r.setMimeType(mime);
-            ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+            return ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
+            return -1;
         }
     }
 
@@ -1898,7 +1900,7 @@ public class BrowserActivity extends Activity {
         items[2] = "🔒 خبّ المسلسل كله بالخزنة";
         for (int k = 0; k < l.size(); k++) items[k + 3] = fileRow(l.get(k));
         final int left = epLeft(folder);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("📚 " + folder + " (" + l.size() + ")")
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("📚 " + folder + " (" + l.size() + ")" + epBusy(folder))
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) playList(l, 0);
                 else if (w == 1) {
@@ -2216,7 +2218,7 @@ public class BrowserActivity extends Activity {
         items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
         items[2] = "🔓 طلّع المسلسل كله للتنزيلات";
         for (int k = 0; k < l.size(); k++) items[k + 3] = vaultRow(l.get(k));
-        new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")")
+        new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")" + epBusy(dir.getName()))
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) playFiles(l, 0);
                 else if (w == 1) {
@@ -2660,6 +2662,48 @@ public class BrowserActivity extends Activity {
         if (epQueue == null) epAfter();
     }
 
+    /** Episode handed to the system downloader: it's "done" only when that download finishes. */
+    synchronized void epMarkDm(String key, long id) {
+        if (key == null) return;
+        if (id < 0) { epMark(key, false); return; }
+        EP_RUNNING.remove(key);
+        org.json.JSONObject j = epJob();
+        if (j == null) return;
+        try {
+            JSONArray a = j.getJSONArray("eps");
+            for (int k = 0; k < a.length(); k++) if (key.equals(a.getJSONObject(k).getString("u"))) a.getJSONObject(k).put("s", "dm:" + id);
+            epPut(j);
+        } catch (Exception ignored) {}
+    }
+
+    /** Episode numbers of this folder downloading right now, for the list titles. */
+    String epBusy(String folder) {
+        org.json.JSONObject j = epJob();
+        if (j == null || !folder.equals(j.optString("f"))) return "";
+        List<String> l = new ArrayList<>();
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) {
+            org.json.JSONObject e = a.getJSONObject(k); String st = e.optString("s", "");
+            if (EP_RUNNING.contains(e.getString("u")) || (st.startsWith("dm:") && dmState(st).equals("run"))) l.add(e.getString("n"));
+        } } catch (Exception ignored) {}
+        return l.isEmpty() ? "" : "  ⏳ يتحمّل: " + android.text.TextUtils.join("، ", l);
+    }
+
+    /** "dm:<id>" → "run" (still going), "ok" or "x". */
+    String dmState(String st) {
+        try {
+            long id = Long.parseLong(st.substring(3));
+            android.database.Cursor c = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).query(new DownloadManager.Query().setFilterById(id));
+            if (c == null) return "x";
+            String r = "x";
+            if (c.moveToFirst()) {
+                int ss = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                r = ss == DownloadManager.STATUS_SUCCESSFUL ? "ok" : ss == DownloadManager.STATUS_FAILED ? "x" : "run";
+            }
+            c.close();
+            return r;
+        } catch (Exception e) { return "x"; }
+    }
+
     /** Episodes still to do: never tried, failed, or "downloading" in a process that died. */
     List<String[]> epRemaining(org.json.JSONObject j) {
         List<String[]> out = new ArrayList<>();
@@ -2671,6 +2715,7 @@ public class BrowserActivity extends Activity {
             for (int k = 0; k < a.length(); k++) {
                 org.json.JSONObject e = a.getJSONObject(k);
                 String st = e.optString("s", ""), u = e.getString("u");
+                if (st.startsWith("dm:")) { String d = dmState(st); if (d.equals("run")) continue; if (d.equals("ok")) { e.put("s", "ok"); continue; } }
                 if (st.equals("ok")) continue;
                 if (st.equals("q") && EP_RUNNING.contains(u)) continue;
                 if (files == null) files = savedFiles();
@@ -2693,7 +2738,12 @@ public class BrowserActivity extends Activity {
         final org.json.JSONObject j = epJob();
         if (j == null || epQueue != null) return;
         boolean busy = false;
-        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (EP_RUNNING.contains(a.getJSONObject(k).getString("u"))) busy = true; } catch (Exception ignored) {}
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) {
+            org.json.JSONObject e = a.getJSONObject(k);
+            if (EP_RUNNING.contains(e.getString("u"))) busy = true;
+            String st = e.optString("s", "");
+            if (st.startsWith("dm:") && dmState(st).equals("run")) busy = true;
+        } } catch (Exception ignored) {}
         if (busy) return;
         final List<String[]> left = epRemaining(j);
         if (left.isEmpty()) {

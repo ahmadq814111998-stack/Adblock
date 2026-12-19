@@ -17,6 +17,9 @@ import java.util.Locale;
 /** Turns a download error into a plain Kuwaiti reason + what to do. Also the receiver for failed system downloads. */
 public class Why extends BroadcastReceiver {
 
+    /** Set by the browser while open: a system download ended → re-check the series job. */
+    public static volatile Runnable onDm;
+
     /** Host of the URL if our own blocker is blocking it, else null. */
     static String blockedHost(String url) {
         try {
@@ -127,6 +130,7 @@ public class Why extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent in) {
         long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
         if (id < 0) return;
+        if (onDm != null) try { onDm.run(); } catch (Exception ignored) {}
         try {
             DownloadManager dm = (DownloadManager) c.getSystemService(Context.DOWNLOAD_SERVICE);
             Cursor cu = dm.query(new DownloadManager.Query().setFilterById(id));

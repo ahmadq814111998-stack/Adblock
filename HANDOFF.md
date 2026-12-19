@@ -49,6 +49,7 @@ Headless Chrome (`/opt/google/chrome/chrome`) + Playwright: `tests/web/*.html` a
 - Out of scope (declined): game speed hacks / bots (Survivor.io), downloading from YouTube/Netflix/Shahid.
 
 ## Versions
+- 10.6 DownloadManager fallback no longer counts as done at enqueue: status "dm:<id>" (`epMarkDm`), `dmState` = run/ok/x via DM query, used by `epRemaining`/`epAfter` (busy while running). `Why.onDm` hook (set by the browser) re-runs `epAfter` when a DM download ends. Series list titles show `epBusy` («⏳ يتحمّل: …»). Cause: the "all done" note came while episode 2 was still downloading.
 - 10.5 «نزلت كل الحلقات» notification names where the series really is (vault / 📂 / both); it said 📂 while his episodes were in the vault.
 - 10.4 episodes dialog pre-checks only missing episodes: `haveNums(files, folder)` = episode numbers in 📂 folder + vault/<folder> (`epHave` uses it too, so resume/skip also counts the vault); tidies first; all present → message. Folder = `seriesName(web.getTitle())`.
 - 10.3 🧹 «شيل المكرر» row in `vaultSeries` and `seriesList`: `dedupe` groups by leading episode number (`epNo`), `avInfo` (MediaExtractor: picture, sound, duration) scores picture > sound > duration > size, deletes the others (vault File / DM remove / MediaStore delete), then reports episodes kept that have no sound.
