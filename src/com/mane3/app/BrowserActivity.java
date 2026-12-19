@@ -2830,7 +2830,7 @@ public class BrowserActivity extends Activity {
         epChip.setVisibility(View.VISIBLE);
         epChip.bringToFront();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        toast("📚 بديت • خل المتصفح مفتوح لين يخلص يدوّر");
+        toast("📚 بديت • حلقة حلقة: ألقاها، أنزّلها، وبعدين اللي بعدها • خل المتصفح مفتوح");
         epNext();
     }
 
@@ -2869,13 +2869,14 @@ public class BrowserActivity extends Activity {
             if (pick != null) {
                 if (epFound == 0) { epFound = now; epChipText("لقيتها ✅"); }
                 // give the player 3s more so the real stream (master playlist) shows up, not the first thing it touched
-                if (now - epFound >= 3000 || src != null) { epSave(pick); epNext(); return; }
+                if (now - epFound >= 3000 || src != null) { epSave(pick); epWaitFor(epQueue.get(epIdx)); return; }
             } else if (!epWatched && t > 12000 && !watch.isEmpty()) {
                 epWatched = true; epStart = now - 4000;
                 grab.loadUrl(watch);
             } else if (t > 50000) {
                 String last = pickMain(new ArrayList<>(grabMedia), true);
-                if (last != null) epSave(last); else { epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false); }
+                if (last != null) { epSave(last); epWaitFor(epQueue.get(epIdx)); return; }
+                epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false);
                 epNext(); return;
             }
             h.postDelayed(epTick, 2000);
@@ -2914,9 +2915,40 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    // One episode at a time (his idea): find it, download it to the end, only then look for the next one.
+    // Less load on the server (no "busy"/cuts) and every link is fresh when its download starts.
+    String epWaiting;
+    long epWaitStart;
+
+    void epWaitFor(String[] ep) {
+        epWaiting = ep[0]; epWaitStart = System.currentTimeMillis();
+        try { grab.stopLoading(); grab.loadUrl("about:blank"); } catch (Exception ignored) {}   // its player would eat bandwidth
+        epChipText("⬇️ تتحمّل الحلقة " + ep[2] + "…");
+        h.removeCallbacks(epWait);
+        h.postDelayed(epWait, 3000);
+    }
+
+    final Runnable epWait = new Runnable() { public void run() {
+        if (epQueue == null || epWaiting == null) return;
+        String st = "";
+        org.json.JSONObject j = epJob();
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (epWaiting.equals(a.getJSONObject(k).getString("u"))) st = a.getJSONObject(k).optString("s", ""); } catch (Exception ignored) {}
+        boolean done = st.equals("ok") || st.equals("x") || (st.startsWith("dm:") && !dmState(st).equals("run"))
+            || (st.equals("q") && !EP_RUNNING.contains(epWaiting));
+        if (done) {
+            epWaiting = null;
+            if (st.equals("x")) epChipText("❌ ما نزلت • أعيدها بالأخير");
+            h.postDelayed(new Runnable() { public void run() { epNext(); } }, 1500);
+            return;
+        }
+        long m = (System.currentTimeMillis() - epWaitStart) / 60000;
+        if (epQueue != null && epIdx < epQueue.size()) epChipText("⬇️ تتحمّل الحلقة " + epQueue.get(epIdx)[2] + (m > 0 ? " (" + m + " د)" : "") + "…");
+        h.postDelayed(this, 3000);
+    }};
+
     void epDone() {
         String m = "✅ بديت تحميل " + epOk + " حلقة • التقدّم في الإشعارات.\n📂 تنحفظ بالترتيب في مجلد «" + epFolder + "» (فيديوهاتي ← 📚).\n🔁 اللي ما ينزل أعيده بروحي.";
-        if (epFailed.isEmpty() && epOk > 0) { toast("📚 بدا تحميل " + epOk + " حلقة • 📂 فيديوهاتي ← 📚 " + epFolder); return; }
+        if (epFailed.isEmpty() && epOk > 0) { toast("📚 خلصت " + epOk + " حلقة • 📚 " + epFolder); return; }
         if (!epFailed.isEmpty()) m += "\n\n❌ ما لقيت الفيديو في (" + epFailed.size() + "):\n• " + android.text.TextUtils.join("\n• ", epFailed)
             + "\n\nافتحها وشغّلها، وبعدين 📥 «الفيديو اللي شغّال».";
         msg("📚 كل الحلقات", m);
@@ -2926,7 +2958,7 @@ public class BrowserActivity extends Activity {
         if (epQueue == null) return;
         new AlertDialog.Builder(this).setTitle("📚 تحميل الحلقات")
             .setMessage("وصلت " + (epIdx + 1) + " من " + epQueue.size() + "\nبديت تحميل: " + epOk + (epFailed.isEmpty() ? "" : "\nما لقيتها: " + epFailed.size())
-                + "\n\nخل المتصفح مفتوح لين يخلص يدوّر. التحميل نفسه يكمّل بالإشعارات.")
+                + "\n\nأنزّلها وحدة وحدة عشان السيرفر ما يزحم. خل المتصفح مفتوح لين تخلص كلها.")
             .setPositiveButton("كمّل", null)
             .setNegativeButton("⏹️ وقّف", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) { epStop(true); } })
             .show();
@@ -2934,6 +2966,7 @@ public class BrowserActivity extends Activity {
 
     void epStop(boolean user) {
         h.removeCallbacks(epTick);
+        h.removeCallbacks(epWait); epWaiting = null;
         boolean was = epQueue != null;
         epQueue = null;
         if (grab != null) {
