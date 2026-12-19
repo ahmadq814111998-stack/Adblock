@@ -42,7 +42,11 @@ public class FastDownloader {
     public static void start(final Context ctx, final String url, final String name, final String mime, final Map<String, String> h,
                              final boolean video, final Fallback fallback, final Done done) {
         if (!active.add(url)) { done.on("هالملف يتحمّل الحين"); return; }
+        DlService.on(ctx.getApplicationContext());   // keep going with the screen off
         QUEUE.submit(new Runnable() { public void run() {
+            try { go(); } finally { DlService.off(ctx.getApplicationContext()); }
+        }
+        void go() {
             String msg;
             try {
                 // Hotlink-protected servers answer 403 to the wrong Referer/Origin: try what a real player sends.

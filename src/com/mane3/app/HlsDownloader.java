@@ -26,7 +26,11 @@ public class HlsDownloader {
 
     public static void start(final Context ctx, final String url, final String title, final Map<String, String> headers, final Done done) {
         if (!active.add(url)) { done.on("هالفيديو يتحمّل الحين"); return; }
+        DlService.on(ctx.getApplicationContext());
         new Thread(new Runnable() { public void run() {
+            try { go(); } finally { DlService.off(ctx.getApplicationContext()); }
+        }
+        void go() {
             String msg;
             try { msg = HlsDownloader.run(ctx.getApplicationContext(), url, title, headers); }
             catch (Exception e) { msg = "❌" + Why.explain(e.getMessage(), url); Why.notifyFail(ctx.getApplicationContext(), title == null ? "فيديو" : title, msg.substring(1)); }
@@ -40,7 +44,11 @@ public class HlsDownloader {
 
     public static void queue(final Context ctx, final String url, final String title, final Map<String, String> headers, final Done done) {
         if (!active.add(url)) return;
+        DlService.on(ctx.getApplicationContext());
         QUEUE.submit(new Runnable() { public void run() {
+            try { go(); } finally { DlService.off(ctx.getApplicationContext()); }
+        }
+        void go() {
             String msg;
             try { msg = HlsDownloader.run(ctx.getApplicationContext(), url, title, headers); }
             catch (Exception e) { msg = "❌ " + title + ": " + Why.explain(e.getMessage(), url).split("\n")[0]; Why.notifyFail(ctx.getApplicationContext(), title == null ? "فيديو" : title, Why.explain(e.getMessage(), url)); }
