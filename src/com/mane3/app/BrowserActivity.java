@@ -1105,6 +1105,7 @@ public class BrowserActivity extends Activity {
         setContentView(root);
 
         Intent i = getIntent();
+        whyIntent(i);
         loadTabs();
         if (i != null && i.getData() != null) { tabs.add(new Tab(i.getData().toString(), "")); curTab = tabs.size() - 1; }
         if (tabs.isEmpty()) { tabs.add(new Tab(HOME, "")); curTab = 0; }
@@ -1774,20 +1775,38 @@ public class BrowserActivity extends Activity {
             final String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
             final String ck = CookieManager.getInstance().getCookie(u);
             final String ua = web.getSettings().getUserAgentString();
+            if (Why.blockedHost(u) != null) { showWhy(name, Why.explain("", u), u); return; }
+            if (u.startsWith("blob:") || u.startsWith("data:")) { showWhy(name, "هالفيديو مخزّن داخل الصفحة نفسها (blob)، فما له رابط ينحمل.\n👈 شغّل الفيديو واضغط 📥 من فوق عشان ألقى رابط البث نفسه.", null); return; }
+            final boolean video = nice != null;
             if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { dmEnqueue(u, name, mime, ck, ua, referer); return; }
             Map<String, String> h = new HashMap<>();
             h.put("User-Agent", ua);
             if (ck != null) h.put("Cookie", ck);
             if (referer != null && referer.startsWith("http")) { h.put("Referer", referer); h.put("Origin", Uri.parse(referer).getScheme() + "://" + Uri.parse(referer).getHost()); }
             toast(vaultDl() ? "⚡ بدا التحميل للخزنة 🔒" : "⚡ بدا التحميل • التقدّم بالإشعارات");
-            FastDownloader.start(this, u, name, mime, h, new FastDownloader.Fallback() { public void run() {
+            FastDownloader.start(this, u, name, mime, h, video, new FastDownloader.Fallback() { public void run() {
                 runOnUiThread(new Runnable() { public void run() { dmEnqueue(u, name, mime, ck, ua, referer); } });
             }}, new FastDownloader.Done() { public void on(final String m) {
-                runOnUiThread(new Runnable() { public void run() { toast(m); } });
+                runOnUiThread(new Runnable() { public void run() { if (m.startsWith("❌")) showWhy(name, m.substring(1), u); else toast(m); } });
             }});
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
         }
+    }
+
+    /** ❌ with the reason in plain words; if our own lists block the video server, one tap allows it. */
+    void showWhy(final String name, String why, final String url) {
+        if (isFinishing()) return;
+        final String host = url == null ? null : Why.blockedHost(url);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("❌ ما تحمّل").setMessage((name == null ? "" : name + "\n\n") + why)
+            .setNegativeButton("تمام", null);
+        if (host != null) b.setPositiveButton("✅ اسمح له", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+            Set<String> a = new HashSet<>(Rules.getSet(BrowserActivity.this, "allow"));
+            a.add(host.toLowerCase(Locale.ROOT));
+            Rules.putSet(BrowserActivity.this, "allow", a);
+            toast("✅ انسمح لـ " + host + " • اضغط 📥 مرة ثانية");
+        }});
+        b.show();
     }
 
     /** Plain system download (one connection): for servers without Range support and small files. */
@@ -2928,6 +2947,7 @@ public class BrowserActivity extends Activity {
 
     void hls(String u) {
         if (isProtected(web.getUrl() == null ? "" : web.getUrl())) { toast("هالموقع ما يسمح بالتحميل"); return; }
+        if (Why.blockedHost(u) != null) { showWhy(web.getTitle(), Why.explain("", u), u); return; }
         Map<String, String> h = new HashMap<>();
         h.put("User-Agent", web.getSettings().getUserAgentString());
         String ref = web.getUrl();
@@ -2935,8 +2955,9 @@ public class BrowserActivity extends Activity {
         String ck = CookieManager.getInstance().getCookie(u);
         if (ck != null) h.put("Cookie", ck);
         toast("📥 بدا التحميل • شوف الإشعارات");
+        final String hu = u, ht = web.getTitle();
         HlsDownloader.start(this, u, web.getTitle(), h, new HlsDownloader.Done() { public void on(final String m) {
-            runOnUiThread(new Runnable() { public void run() { toast(m); } });
+            runOnUiThread(new Runnable() { public void run() { if (m.startsWith("❌")) showWhy(ht, m.substring(1), hu); else toast(m); } });
         }});
     }
 
@@ -3099,7 +3120,16 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (whyIntent(i)) return;
         if (i != null && i.getData() != null) newTab(i.getData().toString());
+    }
+
+    boolean whyIntent(Intent i) {
+        if (i == null || i.getStringExtra("why") == null) return false;
+        final String n = i.getStringExtra("why_name"), w = i.getStringExtra("why");
+        i.removeExtra("why");
+        h.post(new Runnable() { public void run() { showWhy(n, w, null); } });
+        return true;
     }
 
     @Override

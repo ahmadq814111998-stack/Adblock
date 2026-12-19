@@ -28,7 +28,7 @@ public class HlsDownloader {
         new Thread(new Runnable() { public void run() {
             String msg;
             try { msg = HlsDownloader.run(ctx.getApplicationContext(), url, title, headers); }
-            catch (Exception e) { msg = "❌ ما قدرت أحمّله: " + e.getMessage(); }
+            catch (Exception e) { msg = "❌" + Why.explain(e.getMessage(), url); Why.notifyFail(ctx.getApplicationContext(), title == null ? "فيديو" : title, msg.substring(1)); }
             active.remove(url);
             done.on(msg);
         }}, "hls").start();
@@ -42,7 +42,7 @@ public class HlsDownloader {
         QUEUE.submit(new Runnable() { public void run() {
             String msg;
             try { msg = HlsDownloader.run(ctx.getApplicationContext(), url, title, headers); }
-            catch (Exception e) { msg = "❌ " + title + ": " + e.getMessage(); }
+            catch (Exception e) { msg = "❌ " + title + ": " + Why.explain(e.getMessage(), url).split("\n")[0]; Why.notifyFail(ctx.getApplicationContext(), title == null ? "فيديو" : title, Why.explain(e.getMessage(), url)); }
             active.remove(url);
             done.on(msg);
         }});

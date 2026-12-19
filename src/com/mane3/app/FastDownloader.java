@@ -37,15 +37,19 @@ public class FastDownloader {
     static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
 
     public static void start(final Context ctx, final String url, final String name, final String mime, final Map<String, String> h,
-                             final Fallback fallback, final Done done) {
+                             final boolean video, final Fallback fallback, final Done done) {
         if (!active.add(url)) { done.on("هالملف يتحمّل الحين"); return; }
         QUEUE.submit(new Runnable() { public void run() {
             String msg;
             try {
-                long size = probe(url, h);
+                long size = probe(url, h, video);
                 if (size < MIN_SIZE) { active.remove(url); fallback.run(); return; }
                 msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, h, size);
-            } catch (Exception e) { msg = "❌ " + name + ": " + e.getMessage(); }
+            } catch (Exception e) {
+                String why = Why.explain(e.getMessage(), url);
+                Why.notifyFail(ctx.getApplicationContext(), name, why);
+                msg = "❌" + why;
+            }
             active.remove(url);
             done.on(msg);
         }});
@@ -62,18 +66,22 @@ public class FastDownloader {
     }
 
     /** Total size if the server answers Range with 206, else -1. */
-    static long probe(String u, Map<String, String> h) {
+    static long probe(String u, Map<String, String> h, boolean video) throws IOException {
         HttpURLConnection c = null;
         try {
             c = open(u, h, 0, 0);
-            if (c.getResponseCode() != 206) return -1;
+            int code = c.getResponseCode();
+            if (code >= 400 && code != 416) throw new IOException("HTTP " + code);
             String ct = c.getContentType();
+            if (video && ct != null && ct.toLowerCase(Locale.ROOT).startsWith("text/html"))
+                throw new IOException("صفحة: الرابط يفتح صفحة موقع مو ملف فيديو.\n👈 شغّل الفيديو أول وبعدين اضغط 📥 عشان ألقى رابط الفيديو نفسه.");
+            if (code != 206) return -1;
             if (ct != null && ct.toLowerCase(Locale.ROOT).startsWith("text/")) return -1;
             String cr = c.getHeaderField("Content-Range");
             if (cr == null || !cr.contains("/")) return -1;
             String tot = cr.substring(cr.lastIndexOf('/') + 1).trim();
             return tot.equals("*") ? -1 : Long.parseLong(tot);
-        } catch (Exception e) { return -1; }
+        } catch (NumberFormatException e) { return -1; }
         finally { if (c != null) c.disconnect(); }
     }
 
