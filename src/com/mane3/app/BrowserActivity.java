@@ -2178,10 +2178,11 @@ public class BrowserActivity extends Activity {
         }
         Collections.sort(dirs, new Comparator<File>() { public int compare(File a, File b) { return a.getName().compareToIgnoreCase(b.getName()); } });
         Collections.sort(files, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
-        final int head = 1 + dirs.size();
+        final int head = 2 + dirs.size();
         String[] items = new String[head + files.size()];
         items[0] = "📥 التحميل الجديد يروح للخزنة على طول: " + (dl ? "شغّال ✅" : "طافي");
-        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[1 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")"; }
+        items[1] = "➕ ضيف فيديوهات للخزنة (من تلفون ثاني أو الملفات)";
+        for (int k = 0; k < dirs.size(); k++) { File[] in = dirs.get(k).listFiles(); items[2 + k] = "📚 " + dirs.get(k).getName() + "  (" + (in == null ? 0 : in.length) + ")"; }
         for (int k = 0; k < files.size(); k++) items[head + k] = vaultRow(files.get(k));
         if (!getSharedPreferences("b", 0).getBoolean("vault_warned", false)) {
             getSharedPreferences("b", 0).edit().putBoolean("vault_warned", true).apply();
@@ -2196,7 +2197,8 @@ public class BrowserActivity extends Activity {
                     getSharedPreferences("b", 0).edit().putBoolean("dl_vault", !dl).apply();
                     toast(!dl ? "📥 أي تحميل جديد يروح للخزنة 🔒" : "📥 التحميل يرجع للتنزيلات ← Mane3");
                     vaultList();
-                } else if (w < head) vaultSeries(dirs.get(w - 1));
+                } else if (w == 1) pickIntoVault();
+                else if (w < head) vaultSeries(dirs.get(w - 2));
                 else vaultActions(files.get(w - head), null, 0);
             }})
             .setNegativeButton("سكّر", null).show();
@@ -2216,11 +2218,12 @@ public class BrowserActivity extends Activity {
         Collections.sort(l, new Comparator<File>() { public int compare(File a, File b) { return natural(a.getName(), b.getName()); } });
         final List<File> tss = new ArrayList<>();
         for (File f : l) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".ts")) tss.add(f);
-        String[] items = new String[l.size() + 3];
+        String[] items = new String[l.size() + 4];
         items[0] = tss.isEmpty() ? "▶️ شغّلها كلها بالترتيب" : "🔧 صلّح صوت الحلقات (" + tss.size() + " ملف .ts)";
         items[1] = "🧹 شيل المكرر (أخلي اللي فيه صوت وصورة)";
         items[2] = "🔓 طلّع المسلسل كله للتنزيلات";
-        for (int k = 0; k < l.size(); k++) items[k + 3] = vaultRow(l.get(k));
+        items[3] = "📤 أرسل المسلسل لتلفون ثاني";
+        for (int k = 0; k < l.size(); k++) items[k + 4] = vaultRow(l.get(k));
         new AlertDialog.Builder(this).setTitle("🔒📚 " + dir.getName() + " (" + l.size() + ")" + epBusy(dir.getName()))
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) { if (tss.isEmpty()) playFiles(l, 0); else fixTs(tss, new Runnable() { public void run() { vaultSeries(dir); } }); }
@@ -2230,7 +2233,8 @@ public class BrowserActivity extends Activity {
                     dedupe(it, new Runnable() { public void run() { vaultSeries(dir); } });
                 }
                 else if (w == 2) moveManyOut(l);
-                else vaultActions(l.get(w - 3), l, w - 3);
+                else if (w == 3) sendFiles(l, dir.getName());
+                else vaultActions(l.get(w - 4), l, w - 4);
             }})
             .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
             .show();
@@ -2452,6 +2456,72 @@ public class BrowserActivity extends Activity {
             .setMessage("نوع الصوت: " + kind + "\nهالنوع ما يشتغل بتلفونك. غالباً من سيرفر VideoTube.\n👈 احذفه ونزّله مرة ثانية من سيرفر UpDown أو Mixdrop أو Streamtape، وبيشتغل بصوت.")
             .setPositiveButton("شغّل بدون صوت", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ playLocal(u, name, next); }})
             .setNegativeButton("إلغاء", null).show();
+    }
+
+    /** Share sheet (Quick Share / Nearby / Bluetooth…) with every episode; the files stay in the vault here. */
+    void sendFiles(List<File> l, String title) {
+        try {
+            ArrayList<Uri> us = new ArrayList<>();
+            ClipData cd = null;
+            for (File f : l) {
+                Uri u = VaultProvider.uriFor(f); us.add(u);
+                if (cd == null) cd = ClipData.newRawUri(f.getName(), u); else cd.addItem(new ClipData.Item(u));
+            }
+            Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("video/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, us)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (cd != null) i.setClipData(cd);
+            startActivity(Intent.createChooser(i, "📤 أرسل " + title + " (" + l.size() + ")"));
+            toast("👈 اختار «Quick Share» أو «المشاركة القريبة» وحط التلفون الثاني جنبك");
+        } catch (Exception e) { toast("ما قدرت أرسلها: " + e.getMessage()); }
+    }
+
+    static final int PICK_VAULT = 4711;
+
+    /** On the other phone: pick the received videos → copied into the vault, sorted into series folders. */
+    void pickIntoVault() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(i, PICK_VAULT);
+            toast("👈 روح لمجلد التنزيلات (Download أو Quick Share) واختار الحلقات، ضغطة طويلة تختار أكثر من وحدة");
+        } catch (Exception e) { toast("ما قدرت أفتح الملفات"); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_VAULT || res != RESULT_OK || data == null) return;
+        final List<Uri> us = new ArrayList<>();
+        if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) us.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) us.add(data.getData());
+        if (us.isEmpty()) return;
+        final AlertDialog pd = new AlertDialog.Builder(this).setTitle("➕ أضيف للخزنة").setMessage("أنسخ " + us.size() + " ملف…").setCancelable(false).show();
+        new Thread(new Runnable() { public void run() {
+            int ok = 0; String last = null;
+            for (int k = 0; k < us.size(); k++) {
+                final int kk = k;
+                runOnUiThread(new Runnable() { public void run() { pd.setMessage("أنسخ " + (kk + 1) + " من " + us.size() + "…"); } });
+                try {
+                    String name = "video-" + System.currentTimeMillis() + ".mp4";
+                    android.database.Cursor c = getContentResolver().query(us.get(k), new String[]{"_display_name"}, null, null, null);
+                    if (c != null) { if (c.moveToFirst() && c.getString(0) != null) name = c.getString(0); c.close(); }
+                    String folder = "";
+                    if (name.matches("^\\d{2,3} - .*")) {   // "03 - Ted Lasso الموسم الثاني الحلقة 3.mp4": folder from the name
+                        String t = name.replaceAll("^\\d{2,3} - ", "");
+                        int i = t.indexOf(" الحلقة ");
+                        if (i > 0) folder = t.substring(0, i).trim();
+                    } else { String[] t = tidyName(name); if (t != null) { folder = t[0]; name = t[1]; } }
+                    File dst = FastDownloader.unique(FastDownloader.vaultDir(BrowserActivity.this, folder), name);
+                    pipe(getContentResolver().openInputStream(us.get(k)), new java.io.FileOutputStream(dst));
+                    ok++; last = folder;
+                } catch (Exception ignored) {}
+            }
+            final int fo = ok; final String fl = last;
+            runOnUiThread(new Runnable() { public void run() {
+                try { pd.dismiss(); } catch (Exception ignored) {}
+                toast("🔒 انضاف " + fo + " للخزنة • تقدر تحذف النسخ الأصلية من «الملفات»");
+                if (fl != null && !fl.isEmpty() && new File(vaultDir(), fl).isDirectory()) vaultSeries(new File(vaultDir(), fl)); else vaultList();
+            } });
+        }}).start();
     }
 
     static void pipe(java.io.InputStream in, java.io.OutputStream out) throws java.io.IOException {
