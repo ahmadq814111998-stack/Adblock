@@ -1,10 +1,10 @@
 {
- "versionCode": 103,
- "versionName": "13.7",
- "notes": "⚡ التحديث ما يعلق إذا GitHub تأخر: رابط ثابت + سيرفر احتياطي، ويعيد المحاولة بروحه.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/a4ba4a9184250c066fbb5f35a211e3a7ddfb1ad3/updates/Mane3.apk",
+ "versionCode": 104,
+ "versionName": "13.8",
+ "notes": "🔧 تقديم ١٠ ثواني: بمشغّل مانع «« 10» يرجع (يسار) و«10 »» يقدّم (يمين)، وبالمواقع الضغطتين تقدّم ١٠ ثواني مرة وحدة بس (قبل كانت تصير ٢٠).",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/25ed452a17c24e436283ba972a6b8062d341e26d/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@a4ba4a9184250c066fbb5f35a211e3a7ddfb1ad3/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@25ed452a17c24e436283ba972a6b8062d341e26d/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
