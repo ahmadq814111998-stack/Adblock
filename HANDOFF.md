@@ -49,6 +49,7 @@ Headless Chrome (`/opt/google/chrome/chrome`) + Playwright: `tests/web/*.html` a
 - Out of scope (declined): game speed hacks / bots (Survivor.io), downloading from YouTube/Netflix/Shahid.
 
 ## Versions
+- 10.5 «نزلت كل الحلقات» notification names where the series really is (vault / 📂 / both); it said 📂 while his episodes were in the vault.
 - 10.4 episodes dialog pre-checks only missing episodes: `haveNums(files, folder)` = episode numbers in 📂 folder + vault/<folder> (`epHave` uses it too, so resume/skip also counts the vault); tidies first; all present → message. Folder = `seriesName(web.getTitle())`.
 - 10.3 🧹 «شيل المكرر» row in `vaultSeries` and `seriesList`: `dedupe` groups by leading episode number (`epNo`), `avInfo` (MediaExtractor: picture, sound, duration) scores picture > sound > duration > size, deletes the others (vault File / DM remove / MediaStore delete), then reports episodes kept that have no sound.
 - 10.2 🧹 `tidyName` (static, JVM-tested): old messy episode names → {seriesOf(text before first «الحلقة»), "NN - series الحلقة N.ext"}, LAST «الحلقة N» wins (old grab titles were stale, the appended number was right), drops "-12345" suffix; skips names already "NN - …". `tidyVault()` renames into vault/<series>/ on every vault open; `tidyDownloads()` on every 📂 open: File rename (≤28) or MediaStore update of _display_name + relative_path (own rows; DownloadManager links looked up by name).

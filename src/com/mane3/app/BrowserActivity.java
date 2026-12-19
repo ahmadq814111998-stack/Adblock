@@ -2698,7 +2698,11 @@ public class BrowserActivity extends Activity {
         final List<String[]> left = epRemaining(j);
         if (left.isEmpty()) {
             epPut(null);
-            Why.notifyDone(this, "✅ نزلت كل حلقات " + j.optString("f"), "تلقاها بالترتيب في 📂 فيديوهاتي ← 📚 " + j.optString("f"));
+            String f = j.optString("f");
+            boolean inVault = new File(vaultDir(), f).isDirectory(), inDl = false;
+            for (Object[] x : savedFiles()) if (f.equals(x[6])) { inDl = true; break; }
+            String where = inVault && !inDl ? "🔒 الخزنة ← 📚 " + f : inVault ? "📂 فيديوهاتي و 🔒 الخزنة ← 📚 " + f : "📂 فيديوهاتي ← 📚 " + f;
+            Why.notifyDone(this, "✅ نزلت كل حلقات " + f, "تلقاها بالترتيب في " + where);
             return;
         }
         int tries = j.optInt("tries", 0);

@@ -1,6 +1,6 @@
 {
-  "versionCode": 70,
-  "versionName": "10.4",
-  "notes": "📚 «كل الحلقات» صار يختار لك بس الحلقات اللي ما نزلتها، واللي عندك (بفيديوهاتي أو بالخزنة) تطلع ✅ «عندك» بدون صح.",
+  "versionCode": 71,
+  "versionName": "10.5",
+  "notes": "🔧 إشعار «نزلت كل الحلقات» صار يقول المكان الصح (الخزنة أو فيديوهاتي).",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }
