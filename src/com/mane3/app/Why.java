@@ -49,6 +49,7 @@ public class Why extends BroadcastReceiver {
         String l = r.toLowerCase(Locale.ROOT);
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("http (\\d{3})").matcher(l);
         if (m.find()) { String x = http(Integer.parseInt(m.group(1))); if (x != null) return x; }
+        if (r.contains("وقّفته")) return "⏹️ وقّفته أنت.";
         if (r.contains("🔇")) return "نزلت بس بدون صوت من هالسيرفر، فحذفتها.\n👈 بعيدها من سيرفر ثاني بروحي.";
         if (r.contains("مشفّر")) return "الفيديو مشفّر ومحمي (DRM)، ما ينحمل بأي برنامج.\n👈 تقدر تشوفه أونلاين بس.";
         if (r.contains("بث مباشر")) return "هذا بث مباشر ما له نهاية، فما ينحمل كملف.";
@@ -80,6 +81,7 @@ public class Why extends BroadcastReceiver {
 
     /** Notification so he sees the reason even if he left the browser. Tap = opens the browser on فيديوهاتي. */
     public static void notifyFail(Context c, String name, String reason) {
+        if (reason != null && reason.contains("وقّفته")) return;   // he stopped it himself
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             Notification.Builder nb;

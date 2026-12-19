@@ -223,6 +223,9 @@ public class HlsDownloader {
             byte[] b = fs.get(i).get();
             fs.set(i, null);
             out.write(b); bytes[0] += b.length; done[0]++;
+            DlState.Item st = DlState.NOW.get(cur.get());
+            if (st != null) { st.done = done[0]; st.total = total; st.speed = (long) (bytes[0] * 1000.0 / Math.max(1, System.currentTimeMillis() - t0)); st.note = FastDownloader.mb(bytes[0]) + (what.isEmpty() ? "" : " " + what.trim()); }
+            if (DlState.stopped(cur.get())) throw new IOException("⏹️ وقّفته");
             long now = System.currentTimeMillis();
             if (now - lastN > 1000 || i == n - 1) {
                 lastN = now;
@@ -542,8 +545,17 @@ public class HlsDownloader {
         return out;
     }
 
+    static final ThreadLocal<String> cur = new ThreadLocal<>();
+
     @SuppressWarnings("unchecked")
     static String run(Context ctx, String url, String title, Map<String, String> h) throws Exception {
+        cur.set(url);
+        DlState.start(url, FastDownloader.split(title == null ? "فيديو" : title)[1], "📡");
+        try { return run2(ctx, url, title, h); } finally { DlState.end(url); }
+    }
+
+    @SuppressWarnings("unchecked")
+    static String run2(Context ctx, String url, String title, Map<String, String> h) throws Exception {
         Map<String, String> ok = FastDownloader.pick(url, h);   // the headers the player really used (403 otherwise)
         if (ok != null) h = ok;
         Object[] pn = plan(url, h);

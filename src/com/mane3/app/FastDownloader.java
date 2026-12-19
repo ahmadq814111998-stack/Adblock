@@ -44,7 +44,7 @@ public class FastDownloader {
         if (!active.add(url)) { done.on("هالملف يتحمّل الحين"); return; }
         DlService.on(ctx.getApplicationContext());   // keep going with the screen off
         QUEUE.submit(new Runnable() { public void run() {
-            try { go(); } finally { DlService.off(ctx.getApplicationContext()); }
+            try { go(); } finally { DlState.end(url); DlService.off(ctx.getApplicationContext()); }
         }
         void go() {
             String msg;
@@ -225,6 +225,8 @@ public class FastDownloader {
             file = unique(pubDir(folder), name); fos = new FileOutputStream(file);
         }
         final FileChannel ch = fos.getChannel();
+        final DlState.Item st = DlState.start(url, name, "⚡");
+        st.total = size;
         final AtomicLong next = new AtomicLong(0), got = new AtomicLong(0);
         final String[] err = {null};
         final ConcurrentLinkedQueue<long[]> redo = new ConcurrentLinkedQueue<>();   // ranges a worker gave back
@@ -245,6 +247,7 @@ public class FastDownloader {
                 byte[] buf = new byte[65536];
                 try {
                     while (err[0] == null) {
+                        if (DlState.stopped(url)) { err[0] = "⏹️ وقّفته"; return; }
                         long from, to;
                         long[] r = redo.poll();
                         if (r != null) { from = r[0]; to = r[1]; }
@@ -292,11 +295,14 @@ public class FastDownloader {
                 speed = speed == 0 ? inst : speed * 0.7 + inst * 0.3;
                 lastB = bb; lastT = now;
                 int pct = (int) (bb * 100 / size);
+                st.done = bb; st.speed = (long) speed; st.note = Math.max(1, alive.get()) + " اتصال";
+                if (DlState.stopped(url)) err[0] = "⏹️ وقّفته";
                 String left = speed > 1000 ? " • باقي " + eta((size - bb) / speed) : "";
                 nb.setProgress(100, pct, false).setContentText(pct + "% • " + mb(bb) + " / " + mb(size) + " • " + mb((long) speed) + "/ث" + left + " • " + Math.max(1, alive.get()) + "🔗");
                 nm.notify(nid, nb.build());
             }
         }
+        DlState.end(url);
         try { ch.close(); fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
         if (err[0] != null || got.get() < size) {
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);
