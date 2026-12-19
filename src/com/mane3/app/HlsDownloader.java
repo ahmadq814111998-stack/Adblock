@@ -250,9 +250,10 @@ public class HlsDownloader {
         boolean sep = aSegs != null && Build.VERSION.SDK_INT >= 26;
 
         boolean mp4 = sep || init != null || segs.get(0).toLowerCase(Locale.ROOT).matches(".*\\.(m4s|mp4)(\\?.*)?$");
-        String name = (title == null || title.trim().isEmpty() ? "video" : title.trim()).replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ");
+        String[] sp = FastDownloader.split(title == null ? "" : title); String folder = sp[0];
+        String name = (sp[1].trim().isEmpty() ? "video" : sp[1].trim()).replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ");
         if (name.length() > 80) name = name.substring(0, 80);
-        name = name + "-" + System.currentTimeMillis() % 100000 + (mp4 ? ".mp4" : ".ts");
+        name = name + (folder.isEmpty() ? "-" + System.currentTimeMillis() % 100000 : "") + (mp4 ? ".mp4" : ".ts");
         String mime = mp4 ? "video/mp4" : "video/mp2t";
 
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -267,18 +268,15 @@ public class HlsDownloader {
         OutputStream out = null; Uri uri = null; File file = null; ParcelFileDescriptor pfd = null;
         boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
         if (vault) {
-            File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
-            try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
-            file = new File(dir, name);
+            file = FastDownloader.unique(FastDownloader.vaultDir(ctx, folder), name);
         } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put("_display_name", name); v.put("mime_type", mime);
-            v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
+            v.put("relative_path", FastDownloader.rel(folder)); v.put("is_pending", 1);
             uri = ctx.getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
             if (uri == null) throw new IOException("ما قدرت أسوي الملف");
         } else {
-            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
-            dir.mkdirs(); file = new File(dir, name);
+            file = FastDownloader.unique(FastDownloader.pubDir(folder), name);
         }
         File tmp = ctx.getExternalCacheDir() != null ? ctx.getExternalCacheDir() : ctx.getCacheDir();
         File vTmp = new File(tmp, "hls-v-" + nid), aTmp = new File(tmp, "hls-a-" + nid);

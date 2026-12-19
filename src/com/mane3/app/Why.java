@@ -109,6 +109,20 @@ public class Why extends BroadcastReceiver {
         } finally { ex.release(); }
     }
 
+    public static void notifyDone(Context c, String title, String text) {
+        try {
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            Notification.Builder nb;
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new NotificationChannel("dlfail", "تحميل ما زبط", NotificationManager.IMPORTANCE_DEFAULT));
+                nb = new Notification.Builder(c, "dlfail");
+            } else nb = new Notification.Builder(c);
+            nb.setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).setContentText(text)
+              .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true);
+            nm.notify(4999, nb.build());
+        } catch (Exception ignored) {}
+    }
+
     /** System downloads (fallback path) finishing: tell the reason when one failed. */
     @Override public void onReceive(Context c, Intent in) {
         long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);

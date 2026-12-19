@@ -165,7 +165,30 @@ public class FastDownloader {
         finally { if (c != null) c.disconnect(); }
     }
 
+    /** "Folder/name" → {folder or "", name}: episodes go in a folder per series. */
+    static String[] split(String name) {
+        int i = name == null ? -1 : name.lastIndexOf('/');
+        return i < 0 ? new String[]{"", name} : new String[]{name.substring(0, i), name.substring(i + 1)};
+    }
+
+    static File vaultDir(Context ctx, String folder) {
+        File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
+        try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
+        if (folder != null && !folder.isEmpty()) { dir = new File(dir, folder); dir.mkdirs(); }
+        return dir;
+    }
+
+    static String rel(String folder) { return folder == null || folder.isEmpty() ? "Download/Mane3" : "Download/Mane3/" + folder; }
+
+    static File pubDir(String folder) {
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
+        if (folder != null && !folder.isEmpty()) dir = new File(dir, folder);
+        dir.mkdirs();
+        return dir;
+    }
+
     static String run(Context ctx, final String url, String name, String mime, final Map<String, String> h, final long size) throws Exception {
+        String[] sp = split(name); String folder = sp[0]; name = sp[1];
         if (mime == null) mime = name.toLowerCase(Locale.ROOT).endsWith(".mkv") ? "video/x-matroska" : name.toLowerCase(Locale.ROOT).endsWith(".webm") ? "video/webm" : "video/mp4";
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         int nid = 3000 + (int) (System.currentTimeMillis() % 1000);
@@ -180,20 +203,17 @@ public class FastDownloader {
         boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
         Uri uri = null; File file = null; ParcelFileDescriptor pfd = null; FileOutputStream fos;
         if (vault) {
-            File dir = ctx.getExternalFilesDir("vault"); dir.mkdirs();
-            try { new File(dir, ".nomedia").createNewFile(); } catch (Exception ignored) {}
-            file = unique(dir, name); fos = new FileOutputStream(file);
+            file = unique(vaultDir(ctx, folder), name); fos = new FileOutputStream(file);
         } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put("_display_name", name); v.put("mime_type", mime);
-            v.put("relative_path", "Download/Mane3"); v.put("is_pending", 1);
+            v.put("relative_path", rel(folder)); v.put("is_pending", 1);
             uri = ctx.getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
             if (uri == null) throw new IOException("ما قدرت أسوي الملف");
             pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
             fos = new FileOutputStream(pfd.getFileDescriptor());
         } else {
-            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3");
-            dir.mkdirs(); file = unique(dir, name); fos = new FileOutputStream(file);
+            file = unique(pubDir(folder), name); fos = new FileOutputStream(file);
         }
         final FileChannel ch = fos.getChannel();
         final AtomicLong next = new AtomicLong(0), got = new AtomicLong(0);

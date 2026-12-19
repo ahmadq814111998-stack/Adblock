@@ -1106,6 +1106,7 @@ public class BrowserActivity extends Activity {
 
         Intent i = getIntent();
         whyIntent(i);
+        h.postDelayed(new Runnable() { public void run() { epResume(false); } }, 5000);   // closed mid-series last time: carry on
         loadTabs();
         if (i != null && i.getData() != null) { tabs.add(new Tab(i.getData().toString(), "")); curTab = tabs.size() - 1; }
         if (tabs.isEmpty()) { tabs.add(new Tab(HOME, "")); curTab = 0; }
@@ -1772,25 +1773,33 @@ public class BrowserActivity extends Activity {
 
     void download(String u, String cd, String mime, String nice) { download(u, cd, mime, nice, web.getUrl()); }
 
-    void download(final String u, String cd, final String mime, String nice, final String referer) {
+    void download(final String u, String cd, final String mime, String nice, final String referer) { download(u, cd, mime, nice, referer, null); }
+
+    /** epKey = episode page of a series job: its status gets saved so unfinished episodes come back by themselves. */
+    void download(final String u, String cd, final String mime, String nice, final String referer, final String epKey) {
         try {
-            if (isProtected(u) || u.contains("googlevideo.com")) { toast("هالموقع ما يسمح بالتحميل"); return; }
+            if (isProtected(u) || u.contains("googlevideo.com")) { toast("هالموقع ما يسمح بالتحميل"); epMark(epKey, false); return; }
             final String name = nice != null ? nice : URLUtil.guessFileName(u, cd, mime);
+            final String shown = FastDownloader.split(name)[1];
             final String ck = CookieManager.getInstance().getCookie(u);
             final String ua = web.getSettings().getUserAgentString();
-            if (Why.blockedHost(u) != null) { showWhy(name, Why.explain("", u), u); return; }
-            if (u.startsWith("blob:") || u.startsWith("data:")) { showWhy(name, "هالفيديو مخزّن داخل الصفحة نفسها (blob)، فما له رابط ينحمل.\n👈 شغّل الفيديو واضغط 📥 من فوق عشان ألقى رابط البث نفسه.", null); return; }
+            if (Why.blockedHost(u) != null) { epMark(epKey, false); showWhy(shown, Why.explain("", u), u); return; }
+            if (u.startsWith("blob:") || u.startsWith("data:")) { epMark(epKey, false); showWhy(shown, "هالفيديو مخزّن داخل الصفحة نفسها (blob)، فما له رابط ينحمل.\n👈 شغّل الفيديو واضغط 📥 من فوق عشان ألقى رابط البث نفسه.", null); return; }
             final boolean video = nice != null;
-            if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { dmEnqueue(u, name, mime, ck, ua, referer); return; }
+            if (!u.startsWith("http") || !getSharedPreferences("b", 0).getBoolean("fast", true)) { dmEnqueue(u, name, mime, ck, ua, referer); epMark(epKey, true); return; }
             Map<String, String> h = new HashMap<>();
             h.put("User-Agent", ua);
             if (ck != null) h.put("Cookie", ck);
             if (referer != null && referer.startsWith("http")) { h.put("Referer", referer); h.put("Origin", Uri.parse(referer).getScheme() + "://" + Uri.parse(referer).getHost()); }
-            toast(vaultDl() ? "⚡ بدا التحميل للخزنة 🔒" : "⚡ بدا التحميل • التقدّم بالإشعارات");
+            if (epKey == null) toast(vaultDl() ? "⚡ بدا التحميل للخزنة 🔒" : "⚡ بدا التحميل • التقدّم بالإشعارات");
             FastDownloader.start(this, u, name, mime, h, video, new FastDownloader.Fallback() { public void run() {
-                runOnUiThread(new Runnable() { public void run() { dmEnqueue(u, name, mime, ck, ua, referer); } });
+                runOnUiThread(new Runnable() { public void run() { dmEnqueue(u, name, mime, ck, ua, referer); epMark(epKey, true); } });
             }}, new FastDownloader.Done() { public void on(final String m) {
-                runOnUiThread(new Runnable() { public void run() { if (m.startsWith("❌")) showWhy(name, m.substring(1), u); else toast(m); } });
+                runOnUiThread(new Runnable() { public void run() {
+                    epMark(epKey, !m.startsWith("❌"));
+                    if (m.startsWith("❌")) { if (epKey == null) showWhy(shown, m.substring(1), u); }   // episodes: notification + automatic retry instead
+                    else toast(m);
+                } });
             }});
         } catch (Exception e) {
             toast("ما قدرت أحمّل: " + e.getMessage());
@@ -1819,12 +1828,13 @@ public class BrowserActivity extends Activity {
             if (ck != null) r.addRequestHeader("Cookie", ck);
             r.addRequestHeader("User-Agent", ua);
             if (referer != null && referer.startsWith("http")) r.addRequestHeader("Referer", referer);
-            r.setTitle(name);
+            String[] sp = FastDownloader.split(name);
+            r.setTitle(sp[1]);
             r.setDescription("متصفح مانع");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             boolean v = vaultDl();
-            if (v) { vaultDir(); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE); }
-            else r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name);
+            if (v) { vaultDir(); FastDownloader.vaultDir(this, sp[0]); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE); }
+            else { if (Build.VERSION.SDK_INT < 29) FastDownloader.pubDir(sp[0]); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name); }
             if (mime != null) r.setMimeType(mime);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
         } catch (Exception e) {
@@ -1832,21 +1842,24 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    /** 📂 فيديوهاتي: everything saved in Download/Mane3 (DownloadManager + HLS/MediaStore + old files), newest first. */
+    /** 📂 فيديوهاتي: everything saved in Download/Mane3 (DownloadManager + HLS/MediaStore + old files). Series folders first. */
     void openDownloads() {
-        final List<Object[]> l = savedFiles();
-        String[] items = new String[l.size() + 2];
+        final List<Object[]> all = savedFiles();
+        final List<Object[]> l = new ArrayList<>();
+        final List<String> folders = new ArrayList<>();
+        final Map<String, Integer> cnt = new HashMap<>();
+        for (Object[] f : all) {
+            String fo = (String) f[6];
+            if (fo.isEmpty()) l.add(f);
+            else { if (!cnt.containsKey(fo)) { folders.add(fo); cnt.put(fo, 0); } cnt.put(fo, cnt.get(fo) + 1); }
+        }
+        final int head = 2 + folders.size();
+        String[] items = new String[l.size() + head];
         items[0] = "🔒 الخزنة (المخفية)" + (vaultFiles().length > 0 ? " • " + vaultFiles().length : "");
         items[1] = "📁 افتح المجلد في «الملفات»";
-        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
-        for (int k = 0; k < l.size(); k++) {
-            Object[] f = l.get(k);
-            String n = (String) f[0];
-            String ic = n.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|mov|ts|3gp)$") ? "🎬" : n.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|webp)$") ? "🖼️" : n.toLowerCase(Locale.ROOT).endsWith(".apk") ? "📦" : "📄";
-            long sz = (Long) f[2], dt = (Long) f[3];
-            items[k + 2] = ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
-        }
-        if (l.isEmpty()) {
+        for (int k = 0; k < folders.size(); k++) items[2 + k] = "📚 " + folders.get(k) + "  (" + cnt.get(folders.get(k)) + ")";
+        for (int k = 0; k < l.size(); k++) items[head + k] = fileRow(l.get(k));
+        if (all.isEmpty()) {
             new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي")
                 .setMessage("مكانها: التنزيلات ← Mane3\n\nما في شي محمّل للحين. شغّل فيديو واضغط 📥.")
                 .setNeutralButton("🔒 الخزنة", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openVault(); }})
@@ -1854,11 +1867,54 @@ public class BrowserActivity extends Activity {
                 .setNegativeButton("سكّر", null).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي (" + l.size() + ") • التنزيلات ← Mane3")
+        new AlertDialog.Builder(this).setTitle("📂 فيديوهاتي (" + all.size() + ") • التنزيلات ← Mane3")
             .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                if (w == 0) openVault(); else if (w == 1) openFolder(); else savedActions(l.get(w - 2));
+                if (w == 0) openVault(); else if (w == 1) openFolder();
+                else if (w < head) seriesList(folders.get(w - 2));
+                else savedActions(l.get(w - head), null, 0);
             }})
             .setNegativeButton("سكّر", null).show();
+    }
+
+    String fileRow(Object[] f) {
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d/M  h:mm a", new Locale("ar"));
+        String n = (String) f[0];
+        String ic = n.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|webm|mov|ts|3gp)$") ? "🎬" : n.toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|gif|webp)$") ? "🖼️" : n.toLowerCase(Locale.ROOT).endsWith(".apk") ? "📦" : "📄";
+        long sz = (Long) f[2], dt = (Long) f[3];
+        return ic + "  " + n + "\n      " + mb(sz) + (dt > 0 ? "  •  " + df.format(new Date(dt)) : "");
+    }
+
+    /** One series folder, first episode to last (names start with the episode number). */
+    void seriesList(final String folder) {
+        final List<Object[]> l = new ArrayList<>();
+        for (Object[] f : savedFiles()) if (folder.equals(f[6])) l.add(f);
+        Collections.sort(l, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return natural((String) a[0], (String) b[0]); } });
+        if (l.isEmpty()) { openDownloads(); return; }
+        String[] items = new String[l.size() + 1];
+        items[0] = "▶️ شغّلها كلها بالترتيب";
+        for (int k = 0; k < l.size(); k++) items[k + 1] = fileRow(l.get(k));
+        final int left = epLeft(folder);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("📚 " + folder + " (" + l.size() + ")")
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) playList(l, 0); else savedActions(l.get(w - 1), l, w - 1);
+            }})
+            .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ openDownloads(); }});
+        if (left > 0) b.setPositiveButton("📥 كمّل الباقي (" + left + ")", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ epResume(true); }});
+        b.show();
+    }
+
+    static int natural(String a, String b) {
+        java.util.regex.Matcher x = java.util.regex.Pattern.compile("^(\\d+)").matcher(a), y = java.util.regex.Pattern.compile("^(\\d+)").matcher(b);
+        if (x.find() && y.find()) { int c = Long.compare(Long.parseLong(x.group(1)), Long.parseLong(y.group(1))); if (c != 0) return c; }
+        return a.compareToIgnoreCase(b);
+    }
+
+    /** Plays l[i], then the next one by itself (series binge). */
+    void playList(final List<Object[]> l, final int i) {
+        if (i >= l.size()) return;
+        Object[] f = l.get(i);
+        Runnable next = i + 1 < l.size() ? new Runnable() { public void run() { toast("⏭️ " + l.get(i + 1)[0]); playList(l, i + 1); } } : null;
+        playLocal((Uri) f[1], (String) f[0], next);
     }
 
     static String mb(long b) {
@@ -1880,11 +1936,12 @@ public class BrowserActivity extends Activity {
                     String lu = c.getString(c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI));
                     if (lu == null || !Uri.decode(lu).contains("/Mane3/")) continue;
                     long id = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_ID));
-                    String n = Uri.decode(lu); n = n.substring(n.lastIndexOf('/') + 1);
+                    String n = Uri.decode(lu), fo = n.substring(n.indexOf("/Mane3/") + 7); n = n.substring(n.lastIndexOf('/') + 1);
+                    fo = fo.contains("/") ? fo.substring(0, fo.lastIndexOf('/')) : "";
                     if (lu.startsWith("file://") && !new File(Uri.parse(lu).getPath()).exists()) continue;
                     Uri u = dm.getUriForDownloadedFile(id);
-                    if (u == null || !seen.add(n)) continue;
-                    out.add(new Object[]{n, u, c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)), c.getLong(c.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)), id, null});
+                    if (u == null || !seen.add(fo + "/" + n)) continue;
+                    out.add(new Object[]{n, u, c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)), c.getLong(c.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)), id, null, fo});
                 }
                 c.close();
             }
@@ -1892,13 +1949,14 @@ public class BrowserActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 Uri base = Uri.parse("content://media/external/downloads");
-                android.database.Cursor c = getContentResolver().query(base, new String[]{"_id", "_display_name", "_size", "date_modified"},
+                android.database.Cursor c = getContentResolver().query(base, new String[]{"_id", "_display_name", "_size", "date_modified", "relative_path"},
                     "relative_path LIKE ?", new String[]{"Download/Mane3%"}, null);
                 if (c != null) {
                     while (c.moveToNext()) {
-                        String n = c.getString(1);
-                        if (n == null || !seen.add(n)) continue;
-                        out.add(new Object[]{n, android.content.ContentUris.withAppendedId(base, c.getLong(0)), c.getLong(2), c.getLong(3) * 1000L, -1L, null});
+                        String n = c.getString(1), rp = c.getString(4) == null ? "" : c.getString(4);
+                        String fo = rp.length() > 15 ? rp.substring(15).replaceAll("/+$", "") : "";   // after "Download/Mane3/"
+                        if (n == null || !seen.add(fo + "/" + n)) continue;
+                        out.add(new Object[]{n, android.content.ContentUris.withAppendedId(base, c.getLong(0)), c.getLong(2), c.getLong(3) * 1000L, -1L, null, fo});
                     }
                     c.close();
                 }
@@ -1906,8 +1964,11 @@ public class BrowserActivity extends Activity {
         }
         try {
             File[] fs = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3").listFiles();
-            if (fs != null) for (File f : fs) if (f.isFile() && seen.add(f.getName()))
-                out.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f.lastModified(), -1L, f});
+            if (fs != null) for (File f : fs) {
+                if (f.isDirectory()) { File[] in = f.listFiles(); if (in != null) for (File g : in) if (g.isFile() && seen.add(f.getName() + "/" + g.getName()))
+                    out.add(new Object[]{g.getName(), Uri.fromFile(g), g.length(), g.lastModified(), -1L, g, f.getName()}); }
+                else if (f.isFile() && seen.add("/" + f.getName())) out.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f.lastModified(), -1L, f, ""});
+            }
         } catch (Exception e) { }
         Collections.sort(out, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return Long.compare((Long) b[3], (Long) a[3]); } });
         return out;
@@ -1920,14 +1981,14 @@ public class BrowserActivity extends Activity {
         return e != null ? e : "*/*";
     }
 
-    void savedActions(final Object[] f) {
+    void savedActions(final Object[] f, final List<Object[]> list, final int idx) {
         final String n = (String) f[0];
         new AlertDialog.Builder(this).setTitle(n)
             .setItems(new String[]{"▶️ شغّل هني بمانع", "📤 شارك", "🗑️ احذف", "↗️ افتح ببرنامج ثاني", "🔒 خبّه بالخزنة"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 Uri u = (Uri) f[1];
                 if (w == 4) { vaultGate(new Runnable() { public void run() { moveToVault(f); } }); return; }
                 if (w == 0) {
-                    if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { playLocal(u, n); return; }
+                    if (mimeOf(n).startsWith("video") || mimeOf(n).startsWith("audio")) { if (list != null) playList(list, idx); else playLocal(u, n, null); return; }
                     w = 3;
                 }
                 if (w == 3) {
@@ -1952,7 +2013,8 @@ public class BrowserActivity extends Activity {
                                 else ok = getContentResolver().delete((Uri) f[1], null, null) > 0;
                             } catch (Exception e) { }
                             toast(ok ? "🗑️ انحذف" : "ما قدرت أحذفه • احذفه من «الملفات»");
-                            openDownloads();
+                            String fo = f.length > 6 ? (String) f[6] : "";
+                            if (fo.isEmpty()) openDownloads(); else seriesList(fo);
                         }})
                         .setNegativeButton("لا", null).show();
                 }
@@ -1960,7 +2022,7 @@ public class BrowserActivity extends Activity {
     }
 
     /** Built-in player for saved files (some phones have no video app, only casters). */
-    void playLocal(final Uri u, String name) {
+    void playLocal(final Uri u, String name, final Runnable next) {
         final android.app.Dialog dg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         final FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(Color.BLACK);
@@ -2001,6 +2063,7 @@ public class BrowserActivity extends Activity {
         }});
         vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { public void onCompletion(android.media.MediaPlayer mp) {
             pos[0] = 0; live[0] = false; getSharedPreferences("b", 0).edit().remove(key).apply(); dg.dismiss();
+            if (next != null) h.postDelayed(new Runnable() { public void run() { next.run(); } }, 600);
         }});
         vv.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() { public boolean onError(android.media.MediaPlayer mp, int a, int b) {
             dg.dismiss(); msg("▶️ ما اشتغل", "التلفون ما يقدر يشغّل هالملف.\n\nنزّل برنامج VLC من المتجر وافتحه من «↗️ افتح ببرنامج ثاني»."); return true;
@@ -2029,8 +2092,14 @@ public class BrowserActivity extends Activity {
     }
 
     File[] vaultFiles() {
-        File[] fs = vaultDir().listFiles(new java.io.FileFilter() { public boolean accept(File f) { return f.isFile() && !f.getName().startsWith("."); } });
-        if (fs == null) return new File[0];
+        List<File> l = new ArrayList<>();
+        File[] top = vaultDir().listFiles();
+        if (top != null) for (File f : top) {
+            if (f.getName().startsWith(".")) continue;
+            if (f.isFile()) l.add(f);
+            else if (f.isDirectory()) { File[] in = f.listFiles(); if (in != null) for (File g : in) if (g.isFile() && !g.getName().startsWith(".")) l.add(g); }
+        }
+        File[] fs = l.toArray(new File[0]);
         Arrays.sort(fs, new Comparator<File>() { public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); } });
         return fs;
     }
@@ -2106,7 +2175,7 @@ public class BrowserActivity extends Activity {
         new AlertDialog.Builder(this).setTitle(f.getName())
             .setItems(new String[]{"▶️ شغّل", "🔓 طلّعه من الخزنة (للتنزيلات)", "✏️ غيّر الاسم", "🗑️ احذف"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
                 if (w == 0) {
-                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) playLocal(Uri.fromFile(f), f.getName());
+                    if (mimeOf(f.getName()).startsWith("video") || mimeOf(f.getName()).startsWith("audio")) playLocal(Uri.fromFile(f), f.getName(), null);
                     else toast("هذا مو فيديو");
                 } else if (w == 1) moveOutOfVault(f);
                 else if (w == 2) {
@@ -2307,7 +2376,139 @@ public class BrowserActivity extends Activity {
         }});
     }
 
+    // ---------- series job: saved, so unfinished episodes come back by themselves ----------
+    static final Set<String> EP_RUNNING = Collections.synchronizedSet(new HashSet<String>());
+    String epFolder = "";
+
+    /** "Ted Lasso الموسم الاول" from "مسلسل Ted Lasso الموسم الاول الحلقة 6 مترجمة - توب سينما". */
+    String seriesName(String t) {
+        if (t == null) t = "";
+        t = t.split(" [-|–] ")[0];
+        t = t.replaceAll("(?i)(الحلقة|حلقة|episode|ep\\.?)\\s*[0-9٠-٩]+.*$", "").replaceAll("^\\s*(مسلسل|انمي|برنامج)\\s+", "")
+             .replaceAll("مترجم[ةه]?|مدبلج[ةه]?|اون لاين|كامل[ةه]?", "").replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
+        if (t.length() > 60) t = t.substring(0, 60).trim();
+        return t.isEmpty() ? "حلقات " + pageHost : t;
+    }
+
+    static String pad(String n, int total) {
+        String x = n.replaceAll("[^0-9]", ""); if (x.isEmpty()) x = "0";
+        while (x.length() < (total > 99 ? 3 : 2)) x = "0" + x;
+        return x;
+    }
+
+    org.json.JSONObject epJob() {
+        try { return new org.json.JSONObject(getSharedPreferences("b", 0).getString("epjob", "")); } catch (Exception e) { return null; }
+    }
+
+    void epPut(org.json.JSONObject j) { getSharedPreferences("b", 0).edit().putString("epjob", j == null ? "" : j.toString()).apply(); }
+
+    /** Is episode n of this folder already saved (finished file)? */
+    boolean epHave(List<Object[]> files, String folder, String n, int total) {
+        String pre = pad(n, total) + " - ";
+        for (Object[] f : files) if (folder.equals(f[6]) && ((String) f[0]).startsWith(pre)) return true;
+        return false;
+    }
+
+    synchronized void epMark(String key, boolean ok) {
+        if (key == null) return;
+        EP_RUNNING.remove(key);
+        org.json.JSONObject j = epJob();
+        if (j == null) return;
+        try {
+            JSONArray a = j.getJSONArray("eps");
+            for (int k = 0; k < a.length(); k++) if (key.equals(a.getJSONObject(k).getString("u"))) a.getJSONObject(k).put("s", ok ? "ok" : "x");
+            epPut(j);
+        } catch (Exception ignored) {}
+        if (epQueue == null) epAfter();
+    }
+
+    /** Episodes still to do: never tried, failed, or "downloading" in a process that died. */
+    List<String[]> epRemaining(org.json.JSONObject j) {
+        List<String[]> out = new ArrayList<>();
+        if (j == null) return out;
+        try {
+            JSONArray a = j.getJSONArray("eps");
+            String folder = j.getString("f");
+            List<Object[]> files = null;
+            for (int k = 0; k < a.length(); k++) {
+                org.json.JSONObject e = a.getJSONObject(k);
+                String st = e.optString("s", ""), u = e.getString("u");
+                if (st.equals("ok")) continue;
+                if (st.equals("q") && EP_RUNNING.contains(u)) continue;
+                if (files == null) files = savedFiles();
+                if (epHave(files, folder, e.getString("n"), a.length())) { e.put("s", "ok"); continue; }
+                out.add(new String[]{u, e.getString("t"), e.getString("n")});
+            }
+            epPut(j);
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    int epLeft(String folder) {
+        org.json.JSONObject j = epJob();
+        if (j == null || !folder.equals(j.optString("f"))) return 0;
+        return epRemaining(j).size();
+    }
+
+    /** Grab round finished or a download ended: retry what's missing (3 rounds), or say it's all done. */
+    void epAfter() {
+        final org.json.JSONObject j = epJob();
+        if (j == null || epQueue != null) return;
+        boolean busy = false;
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (EP_RUNNING.contains(a.getJSONObject(k).getString("u"))) busy = true; } catch (Exception ignored) {}
+        if (busy) return;
+        final List<String[]> left = epRemaining(j);
+        if (left.isEmpty()) {
+            epPut(null);
+            Why.notifyDone(this, "✅ نزلت كل حلقات " + j.optString("f"), "تلقاها بالترتيب في 📂 فيديوهاتي ← 📚 " + j.optString("f"));
+            return;
+        }
+        int tries = j.optInt("tries", 0);
+        if (tries >= 3 || j.optBoolean("paused")) return;
+        try { j.put("tries", tries + 1); } catch (Exception ignored) {}
+        epPut(j);
+        h.postDelayed(new Runnable() { public void run() {
+            if (epQueue != null || isFinishing()) return;
+            toast("🔁 أعيد الحلقات اللي ما نزلت (" + left.size() + ")");
+            epRun(left, j.optString("f"));
+        }}, 20000);
+    }
+
+    /** Manual («كمّل الباقي») or on opening the browser after it was closed/killed mid-way. */
+    void epResume(boolean manual) {
+        org.json.JSONObject j = epJob();
+        if (j == null || epQueue != null) return;
+        if (!manual && j.optBoolean("paused")) return;
+        try { j.put("paused", false); j.put("tries", 0); } catch (Exception ignored) {}
+        epPut(j);
+        List<String[]> left = epRemaining(j);
+        if (left.isEmpty()) { epAfter(); return; }
+        toast("📚 أكمّل الحلقات اللي ما نزلت (" + left.size() + ") من " + j.optString("f"));
+        epRun(left, j.optString("f"));
+    }
+
     void epBegin(List<String[]> l) {
+        String folder = seriesName(web.getTitle());
+        org.json.JSONObject j = new org.json.JSONObject();
+        List<Object[]> files = savedFiles();
+        List<String[]> todo = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray();
+            for (String[] e : l) {
+                boolean have = epHave(files, folder, e[2], l.size());
+                a.put(new org.json.JSONObject().put("u", e[0]).put("t", e[1]).put("n", e[2]).put("s", have ? "ok" : ""));
+                if (!have) todo.add(e);
+            }
+            j.put("f", folder).put("eps", a).put("tries", 0).put("paused", false);
+        } catch (Exception ignored) {}
+        epPut(j);
+        if (todo.isEmpty()) { msg("📚 " + folder, "كل الحلقات اللي اخترتها موجودة عندك ✅\n\n📂 فيديوهاتي ← 📚 " + folder); return; }
+        if (todo.size() < l.size()) toast("⏭️ " + (l.size() - todo.size()) + " حلقة موجودة عندك، أنزّل الباقي");
+        epRun(todo, folder);
+    }
+
+    void epRun(List<String[]> l, String folder) {
+        epFolder = folder;
         epQueue = l; epIdx = -1; epOk = 0; epFailed.clear();
         grabSite = site(Uri.parse(l.get(0)[0]).getHost());
         if (grab == null) {
@@ -2339,7 +2540,7 @@ public class BrowserActivity extends Activity {
         h.removeCallbacks(epTick);
         if (epQueue == null) return;
         epIdx++;
-        if (epIdx >= epQueue.size()) { epStop(false); epDone(); return; }
+        if (epIdx >= epQueue.size()) { epStop(false); epDone(); epAfter(); return; }
         grabMedia.clear(); grabSrc = null; epWatched = false; epStep = 0; epFound = 0;
         epStart = System.currentTimeMillis();
         epChipText("أدوّر على " + epQueue.get(epIdx)[1]);
@@ -2374,7 +2575,7 @@ public class BrowserActivity extends Activity {
                 grab.loadUrl(watch);
             } else if (t > 50000) {
                 String last = pickMain(new ArrayList<>(grabMedia), true);
-                if (last != null) epSave(last); else epFailed.add(epQueue.get(epIdx)[1]);
+                if (last != null) epSave(last); else { epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false); }
                 epNext(); return;
             }
             h.postDelayed(epTick, 2000);
@@ -2382,7 +2583,12 @@ public class BrowserActivity extends Activity {
     }};
 
     void epSave(String u) {
-        String[] ep = epQueue.get(epIdx);
+        final String[] ep = epQueue.get(epIdx);
+        int total = 0; org.json.JSONObject jj = epJob();
+        try { total = jj.getJSONArray("eps").length(); } catch (Exception ignored) {}
+        String fname = epFolder + "/" + pad(ep[2], total) + " - " + epFolder + " الحلقة " + ep[2].replaceAll("[^0-9]", "");
+        EP_RUNNING.add(ep[0]);
+        try { JSONArray a = jj.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (ep[0].equals(a.getJSONObject(k).getString("u"))) a.getJSONObject(k).put("s", "q"); epPut(jj); } catch (Exception ignored) {}
         String t = grab.getTitle();
         if (t != null) t = t.replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
         if (t == null || t.length() < 2 || t.startsWith("http") || t.contains("about:")) t = ep[1];
@@ -2398,18 +2604,19 @@ public class BrowserActivity extends Activity {
             hd.put("Origin", Uri.parse(page).getScheme() + "://" + Uri.parse(page).getHost());
             String ck = CookieManager.getInstance().getCookie(u);
             if (ck != null) hd.put("Cookie", ck);
-            HlsDownloader.queue(this, u, t, hd, new HlsDownloader.Done() { public void on(final String m) {
-                if (m.startsWith("❌")) runOnUiThread(new Runnable() { public void run() { toast(m); } });
+            HlsDownloader.queue(this, u, fname, hd, new HlsDownloader.Done() { public void on(final String m) {
+                runOnUiThread(new Runnable() { public void run() { epMark(ep[0], !m.startsWith("❌")); } });
             }});
         } else {
             String l = u.toLowerCase(Locale.ROOT);
             String ext = l.matches(".*\\.webm(\\?.*)?$") ? ".webm" : l.matches(".*\\.mkv(\\?.*)?$") ? ".mkv" : ".mp4";
-            download(u, null, null, t + ext, page);
+            download(u, null, null, fname + ext, page, ep[0]);
         }
     }
 
     void epDone() {
-        String m = "✅ بديت تحميل " + epOk + " حلقة • التقدّم في الإشعارات، وتنحفظ في التنزيلات ← Mane3.";
+        String m = "✅ بديت تحميل " + epOk + " حلقة • التقدّم في الإشعارات.\n📂 تنحفظ بالترتيب في مجلد «" + epFolder + "» (فيديوهاتي ← 📚).\n🔁 اللي ما ينزل أعيده بروحي.";
+        if (epFailed.isEmpty() && epOk > 0) { toast("📚 بدا تحميل " + epOk + " حلقة • 📂 فيديوهاتي ← 📚 " + epFolder); return; }
         if (!epFailed.isEmpty()) m += "\n\n❌ ما لقيت الفيديو في (" + epFailed.size() + "):\n• " + android.text.TextUtils.join("\n• ", epFailed)
             + "\n\nافتحها وشغّلها، وبعدين 📥 «الفيديو اللي شغّال».";
         msg("📚 كل الحلقات", m);
@@ -2436,7 +2643,11 @@ public class BrowserActivity extends Activity {
         grabMedia.clear();
         if (epChip != null) epChip.setVisibility(View.GONE);
         if (customView == null && zoomMode == 0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (user && was) toast("⏹️ وقّفت • اللي بدا تحميله يكمّل");
+        if (user && was) {
+            org.json.JSONObject j = epJob();
+            if (j != null) try { j.put("paused", true); epPut(j); } catch (Exception ignored) {}
+            toast("⏹️ وقّفت • اللي بدا تحميله يكمّل • تكمّل الباقي من ⋮");
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -2581,6 +2792,7 @@ public class BrowserActivity extends Activity {
             "👉 التقديم بالسحب يمين ويسار: " + (getSharedPreferences("b", 0).getBoolean("gest", false) ? "شغّال ✅" : "طافي"),
             "⏭️ الحلقة الجاية",
             epQueue != null ? "📚 تحميل الحلقات شغّال (" + (epIdx + 1) + "/" + epQueue.size() + ") — وقّفه" : "📚 نزّل كل الحلقات دفعة وحدة",
+            epJob() != null && epQueue == null ? "🔁 كمّل الحلقات اللي ما نزلت (" + epJob().optString("f") + ")" : "",
             "▶️ الحلقة الجاية تبدا بروحها: " + (getSharedPreferences("b", 0).getBoolean("autonext", true) ? "شغّال ✅" : "طافي"),
 "🚫 اخفي Shorts و Reels (يوتيوب وانستقرام): " + (getSharedPreferences("b", 0).getBoolean("nosh", false) ? "مخفية ✅" : "طافي"),
             "🎬 قفز إعلانات اليوتيوبرز داخل الفيديو: " + (getSharedPreferences("b", 0).getBoolean("sb", true) ? "شغّال ✅" : "طافي"),
@@ -2602,6 +2814,7 @@ public class BrowserActivity extends Activity {
             "🔄 تحديث", "📤 شارك الرابط", "🔗 انسخ الرابط",
             desktop ? "📱 وضع الجوال" : "🖥️ وضع الكمبيوتر",
             "🔠 حجم الخط", "🌍 افتح في متصفح ثاني", "🛡️ المانع والإعدادات", "📤 شارك مانع مع غيرك", "🧹 امسح الكوكيز والكاش"));
+        items.removeAll(Collections.singleton(""));
         new AlertDialog.Builder(BrowserActivity.this).setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) {
             String it = items.get(w);
             android.content.SharedPreferences bp = getSharedPreferences("b", 0);
@@ -2623,6 +2836,7 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("👉")) { boolean on = !bp.getBoolean("gest", false); bp.edit().putBoolean("gest", on).apply(); toast(on ? "👉 التقديم بالسحب شغّال" : "انطفى التقديم بالسحب"); for (Tab t : tabs) if (t.view != null) t.view.evaluateJavascript("window.__gest=" + on + ";window.__cmd&&__cmd('gest'," + on + ")", null); }
             else if (it.startsWith("📚 تحميل الحلقات")) epStop(true);
             else if (it.startsWith("📚 نزّل كل")) allEpisodes();
+            else if (it.startsWith("🔁 كمّل الحلقات")) epResume(true);
             else if (it.startsWith("⏭️ الحلقة")) web.evaluateJavascript("window.__cmd?__cmd('nextep',0):0", new ValueCallback<String>() { public void onReceiveValue(String v) { if (!"1".equals(v)) toast("ما لقيت الحلقة الجاية في هالصفحة"); } });
             else if (it.startsWith("▶️ الحلقة")) { boolean on = !bp.getBoolean("autonext", true); bp.edit().putBoolean("autonext", on).apply(); toast(on ? "▶️ لما تخلص الحلقة تبدا اللي بعدها" : "انطفى التشغيل التلقائي"); }
             else if (it.startsWith("🧹 امسح السجل")) { bp.edit().putBoolean("wipe", !wipeOn()).apply(); toast(wipeOn() ? "🧹 بيمسح السجل والكوكيز كل ما تسكّر المتصفح" : "انطفى المسح التلقائي"); }
