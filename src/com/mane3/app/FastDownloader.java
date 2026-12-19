@@ -42,9 +42,18 @@ public class FastDownloader {
         QUEUE.submit(new Runnable() { public void run() {
             String msg;
             try {
-                long size = probe(url, h, video);
-                if (size < MIN_SIZE) { active.remove(url); fallback.run(); return; }
-                msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, h, size);
+                // Hotlink-protected servers answer 403 to the wrong Referer/Origin: try what a real player sends.
+                long size = -1; IOException firstErr = null; Map<String, String> use = h; boolean ok = false;
+                for (Map<String, String> v : variants(url, h)) {
+                    try { size = probe(url, v, video); use = v; ok = true; break; }
+                    catch (IOException e) {
+                        if (e.getMessage() != null && e.getMessage().startsWith("صفحة")) throw e;
+                        if (firstErr == null) firstErr = e;
+                        if (e.getMessage() == null || !e.getMessage().matches("HTTP 4\\d\\d")) break;
+                    }
+                }
+                if (!ok || size < MIN_SIZE) { active.remove(url); fallback.run(); return; }  // system download tells its own reason if it fails
+                msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, use, size);
             } catch (Exception e) {
                 String why = Why.explain(e.getMessage(), url);
                 Why.notifyFail(ctx.getApplicationContext(), name, why);
@@ -53,6 +62,18 @@ public class FastDownloader {
             active.remove(url);
             done.on(msg);
         }});
+    }
+
+    static List<Map<String, String>> variants(String url, Map<String, String> h) {
+        List<Map<String, String>> l = new ArrayList<>();
+        Map<String, String> a = new HashMap<>(h); a.remove("Origin"); l.add(a);
+        if (h.containsKey("Origin")) l.add(h);
+        try {
+            URL u = new URL(url);
+            Map<String, String> b = new HashMap<>(a); b.put("Referer", u.getProtocol() + "://" + u.getHost() + "/"); l.add(b);
+        } catch (Exception ignored) {}
+        Map<String, String> c = new HashMap<>(a); c.remove("Referer"); l.add(c);
+        return l;
     }
 
     static HttpURLConnection open(String u, Map<String, String> h, long from, long to) throws IOException {
