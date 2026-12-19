@@ -1,6 +1,6 @@
 {
-  "versionCode": 63,
-  "versionName": "9.7",
-  "notes": "🔇 إذا حلقة نزلت بدون صوت، يطلع لك إشعار على طول يقول لك، ويقترح سيرفر ثاني تجرّبه.",
+  "versionCode": 64,
+  "versionName": "9.8",
+  "notes": "📡 «كل الحلقات» يسألك أي سيرفر تنزّل منه (UpDown، Streamtape…) ويتذكره لكل موقع. توب سينما صار على UpDown تلقائياً لأنه ينزل بصوت.",
   "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
 }

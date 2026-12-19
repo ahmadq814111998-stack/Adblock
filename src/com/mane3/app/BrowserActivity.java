@@ -1207,6 +1207,7 @@ public class BrowserActivity extends Activity {
                 runOnUiThread(new Runnable() { public void run() { onWall(); } });
             }
             @JavascriptInterface public void media(String json, String title) {
+                if ("__reset".equals(title)) return;
                 try {
                     JSONArray a = new JSONArray(json);
                     for (int k = 0; k < a.length(); k++) addMedia(a.getString(k), title);
@@ -1662,7 +1663,7 @@ public class BrowserActivity extends Activity {
             if (eps.size() < 2) { downloadOne(); return; }
             new AlertDialog.Builder(BrowserActivity.this).setTitle("📥 التحميل")
                 .setItems(new String[]{"🎬 الفيديو اللي شغّال", "📚 كل الحلقات دفعة وحدة (" + eps.size() + ")", "📂 فيديوهاتي"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                    if (w == 0) downloadOne(); else if (w == 1) episodesDialog(eps); else openDownloads();
+                    if (w == 0) downloadOne(); else if (w == 1) serverThenEpisodes(eps); else openDownloads();
                 }}).show();
         }});
     }
@@ -2248,7 +2249,33 @@ public class BrowserActivity extends Activity {
         web.evaluateJavascript("window.__eplist?__eplist():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
             List<String[]> eps = parseEps(v);
             if (eps.size() < 2) { msg("📚 كل الحلقات", "ما لقيت قائمة حلقات في هالصفحة.\n\nافتح صفحة المسلسل أو أي حلقة فيها أرقام الحلقات، وبعدين جرّب مرة ثانية."); return; }
-            episodesDialog(eps);
+            serverThenEpisodes(eps);
+        }});
+    }
+
+    /** His pick per site; topcinema's default VideoTube gave silent episodes, UpDown had sound (he checked). */
+    String srvFor(String site) {
+        String v = getSharedPreferences("b", 0).getString("srv:" + site, "");
+        if (v.isEmpty() && site != null && site.contains("topcin")) v = "UpDown";
+        return v;
+    }
+
+    /** Some servers send picture without sound (topcinema's VideoTube): let him pick the server once per site. */
+    void serverThenEpisodes(final List<String[]> eps) {
+        web.evaluateJavascript("window.__servers?__servers():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
+            final List<String> sv = new ArrayList<>();
+            try { JSONArray a = new JSONArray(new JSONArray("[" + v + "]").getString(0)); for (int k = 0; k < a.length(); k++) sv.add(a.getString(k)); } catch (Exception e) { }
+            if (sv.size() < 2) { episodesDialog(eps); return; }
+            final String key = "srv:" + site(Uri.parse(eps.get(0)[0]).getHost());
+            String cur = srvFor(site(Uri.parse(eps.get(0)[0]).getHost()));
+            String[] items = new String[sv.size()];
+            for (int k = 0; k < sv.size(); k++) items[k] = "📡 " + sv.get(k) + (sv.get(k).equalsIgnoreCase(cur) ? "  ✅ (آخر مرة)" : "");
+            new AlertDialog.Builder(BrowserActivity.this).setTitle("أي سيرفر أنزّل منه؟")
+                .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    getSharedPreferences("b", 0).edit().putString(key, sv.get(w)).apply();
+                    episodesDialog(eps);
+                }})
+                .setNegativeButton("إلغاء", null).show();
         }});
     }
 
@@ -2325,7 +2352,8 @@ public class BrowserActivity extends Activity {
         if (epQueue == null || grab == null) return;
         epStep++;
         inject(grab);
-        grab.evaluateJavascript("window.__autonext=false;window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
+        String want = srvFor(grabSite);
+        grab.evaluateJavascript("window.__autonext=false;window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
             if (epQueue == null) return;
             String watch = "";
             try {
@@ -2427,6 +2455,7 @@ public class BrowserActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(g, true);
         g.addJavascriptInterface(new Object() {
             @JavascriptInterface public void media(String json, String title) {
+                if ("__reset".equals(title)) { grabSrc = null; grabMedia.clear(); return; }   // switched to his server: forget the default one's video
                 try {
                     JSONArray a = new JSONArray(json);
                     for (int k = 0; k < a.length(); k++) {

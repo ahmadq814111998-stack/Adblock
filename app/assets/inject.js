@@ -324,8 +324,38 @@
     });
     return JSON.stringify({ f: f, w: w });
   };
+  // "server" tabs of a watch page (VideoTube / UpDown / Streamtape…): found next to a «سيرفرات المشاهدة» title
+  function serverEls() {
+    if (!TOP) return [];
+    var hs = [].slice.call(document.querySelectorAll('h1,h2,h3,h4,h5,div,span,p,strong')).filter(function (e) {
+      var t = (e.innerText || '').trim();
+      return e.children.length < 3 && t.length < 40 && /(سيرفرات|السيرفرات|servers|سيرفر المشاهدة)/i.test(t);
+    });
+    for (var i = 0; i < hs.length; i++) {
+      var box = hs[i].parentElement;
+      for (var k = 0; k < 3 && box; k++, box = box.parentElement) {
+        var seen = {}, items = [].slice.call(box.querySelectorAll('li,button,[data-server],[data-embed],[data-watch]')).filter(function (e) {
+          var t = (e.innerText || '').replace(/\s+/g, ' ').trim();
+          if (t.length < 2 || t.length > 25 || seen[t.toLowerCase()] || /الحلقة|episode|الموسم|season/i.test(t)) return false;
+          var a = e.closest('a[href]') || e.querySelector('a[href]');
+          if (a && a.href.indexOf('http') === 0 && a.href.split('#')[0] !== location.href.split('#')[0]) return false;
+          seen[t.toLowerCase()] = 1; return true;
+        });
+        if (items.length >= 2 && items.length <= 15) return items;
+      }
+    }
+    return [];
+  }
+  window.__servers = function () { return JSON.stringify(serverEls().map(function (e) { return (e.innerText || '').replace(/\s+/g, ' ').trim(); })); };
+  window.__pickServer = function (n) {
+    n = (n || '').toLowerCase();
+    var els = serverEls();
+    for (var i = 0; i < els.length; i++) if ((els[i].innerText || '').replace(/\s+/g, ' ').trim().toLowerCase() === n) { try { els[i].click(); } catch (e) {} return 1; }
+    return 0;
+  };
   var PLAYSEL = '.jw-icon-display,.jw-display-icon-container,.vjs-big-play-button,.plyr__control--overlaid,.fp-play,.play-button,.playbtn,.btn-play,#play,[aria-label="Play"],[class*="play-btn"],[class*="big-play"]';
   function grabStep(step) {
+    if (TOP && window.__wantSrv && (step === 1 || step === 5) && !window.__srvDone) { if (window.__pickServer(window.__wantSrv)) { window.__srvDone = 1; try { B.media('[]', '__reset'); } catch (e) {} } }
     var vs = document.querySelectorAll('video');
     vs.forEach(function (v) {
       try { v.muted = true; v.volume = 0; if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } } catch (e) {}
@@ -333,7 +363,7 @@
       if (s && s.indexOf('http') === 0) try { B.media(JSON.stringify([s]), '__src'); } catch (e) {}
     });
     if (step % 2 === 1) document.querySelectorAll(PLAYSEL).forEach(function (b) { try { b.click(); } catch (e) {} });
-    if (TOP && !vs.length && step >= 4 && step % 3 === 1) {   // no player yet: try the next "server" tab
+    if (TOP && !vs.length && step >= 4 && step % 3 === 1 && !(window.__srvDone && step < 13)) {   // no player yet: try the next "server" tab
       var sv = [].slice.call(document.querySelectorAll('li,button,a,span,div')).filter(function (e) {
         if (e.children.length > 2) return false;
         var t = (e.innerText || '').trim();
