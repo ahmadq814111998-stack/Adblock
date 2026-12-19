@@ -21,6 +21,7 @@ import java.util.*;
  */
 public class Sync {
     static final String TYPE = "_mane3sync._tcp.";
+    static final int PORT = 47811;
     static ServerSocket server;
     static NsdManager.RegistrationListener reg;
     static String myName;
@@ -67,6 +68,24 @@ public class Sync {
         return nowWatched;
     }
 
+    /** One exchange: send ours + code, merge theirs. */
+    static void swap(Context c, InetSocketAddress to, int[] got, int[] peers) {
+        try {
+            Socket s = new Socket();
+            s.connect(to, 3000);
+            s.setSoTimeout(8000);
+            Writer out = new OutputStreamWriter(s.getOutputStream(), "UTF-8");
+            out.write(new JSONObject().put("code", code(c)).put("items", mine(c)).toString() + "\n"); out.flush();
+            JSONObject r = new JSONObject(new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8")).readLine());
+            s.close();
+            if (r.has("items")) {
+                synchronized (got) { peers[0]++; got[0] += r.getJSONObject("items").length(); }
+                List<String> nw = merge(c, r.getJSONObject("items"));
+                Watched cb = onWatched; if (cb != null && !nw.isEmpty()) cb.on(nw);
+            }
+        } catch (Exception ignored) {}
+    }
+
     public interface Watched { void on(List<String> names); }
     static volatile Watched onWatched;
 
@@ -75,7 +94,7 @@ public class Sync {
         onWatched = w;
         if (server != null || code(c).isEmpty()) return;
         try {
-            server = new ServerSocket(0);
+            try { server = new ServerSocket(PORT); } catch (IOException busy) { server = new ServerSocket(0); }   // fixed port: hotspot fallback
             final ServerSocket ss = server;
             new Thread(new Runnable() { public void run() {
                 while (!ss.isClosed()) {
@@ -132,29 +151,24 @@ public class Sync {
                     nm.resolveService(i, new NsdManager.ResolveListener() {
                         public void onResolveFailed(NsdServiceInfo x, int e) {}
                         public void onServiceResolved(final NsdServiceInfo x) {
-                            new Thread(new Runnable() { public void run() {
-                                try {
-                                    Socket s = new Socket();
-                                    s.connect(new InetSocketAddress(x.getHost(), x.getPort()), 4000);
-                                    s.setSoTimeout(8000);
-                                    Writer out = new OutputStreamWriter(s.getOutputStream(), "UTF-8");
-                                    out.write(new JSONObject().put("code", code(c)).put("items", mine(c)).toString() + "\n"); out.flush();
-                                    JSONObject r = new JSONObject(new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8")).readLine());
-                                    s.close();
-                                    if (r.has("items")) {
-                                        peers[0]++;
-                                        List<String> nw = merge(c, r.getJSONObject("items"));
-                                        got[0] += r.getJSONObject("items").length();
-                                        Watched cb = onWatched; if (cb != null && !nw.isEmpty()) cb.on(nw);
-                                    }
-                                } catch (Exception ignored) {}
-                            }}).start();
+                            new Thread(new Runnable() { public void run() { swap(c, new InetSocketAddress(x.getHost(), x.getPort()), got, peers); } }).start();
                         }
                     });
                 } catch (Exception ignored) {}
             }
         };
-        try { nm.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, dl); } catch (Exception e) { done.on(0, 0); return; }
+        // hotspot: the phone sharing the internet is our gateway; mDNS often doesn't cross that link, so ask it directly
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            final int gw = wm.getDhcpInfo().gateway;
+            if (gw != 0) new Thread(new Runnable() { public void run() {
+                try {
+                    java.net.InetAddress a = java.net.InetAddress.getByAddress(new byte[]{(byte) gw, (byte) (gw >> 8), (byte) (gw >> 16), (byte) (gw >> 24)});
+                    if (seen.add("gw:" + a.getHostAddress())) swap(c, new InetSocketAddress(a, PORT), got, peers);
+                } catch (Exception ignored) {}
+            }}).start();
+        } catch (Exception ignored) {}
+        try { nm.discoverServices(TYPE, NsdManager.PROTOCOL_DNS_SD, dl); } catch (Exception e) { }
         new android.os.Handler(c.getMainLooper()).postDelayed(new Runnable() { public void run() {
             try { nm.stopServiceDiscovery(dl); } catch (Exception ignored) {}
             done.on(got[0], peers[0]);
