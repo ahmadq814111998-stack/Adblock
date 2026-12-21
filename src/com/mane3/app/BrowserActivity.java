@@ -2866,18 +2866,45 @@ public class BrowserActivity extends Activity {
     void trashList() {
         final File[] fs = trashDir().listFiles();
         if (fs == null || fs.length == 0) { toast("♻️ ما في شي محذوف"); vaultList(); return; }
+        long all = 0;
         String[] items = new String[fs.length];
-        for (int k = 0; k < fs.length; k++) items[k] = "♻️ " + fs[k].getName().replace("__", " / ") + "\n      " + mb(fs[k].length());
+        for (int k = 0; k < fs.length; k++) { items[k] = "♻️ " + fs[k].getName().replace("__", " / ") + "\n      " + mb(fs[k].length()); all += fs[k].length(); }
+        final long total = all;
         new AlertDialog.Builder(this).setTitle("♻️ المحذوفة (تنمسح بروحها بعد ٣ أيام)")
-            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
-                File f = fs[w]; String n = f.getName(), folder = "";
-                int i = n.indexOf("__"); if (i > 0) { folder = n.substring(0, i); n = n.substring(i + 2); }
-                File back = FastDownloader.unique(FastDownloader.vaultDir(BrowserActivity.this, folder), n);
-                getSharedPreferences("b", 0).edit().remove("lw:" + n).apply();
-                toast(f.renameTo(back) ? "↩️ رجعت للخزنة" : "ما قدرت");
-                trashList();
+            .setItems(items, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ trashOne(fs[w]); }})
+            .setPositiveButton("🗑️ امسح الكل", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                new AlertDialog.Builder(BrowserActivity.this).setTitle("🗑️ امسح كل المحذوفة؟")
+                    .setMessage(fs.length + " ملف • " + mb(total) + "\n\nتنمسح نهائياً وما ترجع.")
+                    .setPositiveButton("امسح", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d2,int w2){
+                        int n = 0; for (File f : fs) if (f.delete()) n++;
+                        toast("🗑️ انمسح " + n + " • فضى " + mb(total));
+                        trashList();
+                    }})
+                    .setNegativeButton("لا", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d2,int w2){ trashList(); }})
+                    .show();
             }})
             .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ vaultList(); }})
+            .show();
+    }
+
+    /** One deleted file: put it back in the vault, or delete it for good. */
+    void trashOne(final File f) {
+        String shown = f.getName().replace("__", " / ");
+        new AlertDialog.Builder(this).setTitle(shown)
+            .setItems(new String[]{"↩️ رجّعها للخزنة", "🗑️ امسحها نهائياً (" + mb(f.length()) + ")"}, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                if (w == 0) {
+                    String n = f.getName(), folder = "";
+                    int i = n.indexOf("__"); if (i > 0) { folder = n.substring(0, i); n = n.substring(i + 2); }
+                    File back = FastDownloader.unique(FastDownloader.vaultDir(BrowserActivity.this, folder), n);
+                    getSharedPreferences("b", 0).edit().remove("lw:" + n).apply();
+                    toast(f.renameTo(back) ? "↩️ رجعت للخزنة" : "ما قدرت");
+                } else {
+                    long sz = f.length();
+                    toast(f.delete() ? "🗑️ انمسحت • فضى " + mb(sz) : "ما قدرت");
+                }
+                trashList();
+            }})
+            .setNegativeButton("رجوع", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){ trashList(); }})
             .show();
     }
 
