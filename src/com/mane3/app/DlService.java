@@ -42,19 +42,38 @@ public class DlService extends Service {
 
     static volatile boolean running = false;
 
-    @Override public int onStartCommand(Intent in, int flags, int id) {
-        running = true;
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+    // 14.2: what the series job is doing, shown in this notification (was MIN = hidden, so "no notification" while it searched)
+    static volatile String sTitle, sText;
+    static volatile int sDone, sTotal;
+
+    /** Series progress in the (always there) download notification; title null = back to the plain text. */
+    public static void status(Context c, String title, String text, int done, int total) {
+        sTitle = title; sText = text; sDone = done; sTotal = total;
+        if (!running) return;
+        try { ((NotificationManager) c.getSystemService(NOTIFICATION_SERVICE)).notify(7007, build(c)); } catch (Exception ignored) {}
+    }
+
+    static Notification build(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
         Notification.Builder nb;
         if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(new NotificationChannel("dlkeep", "تحميل بالخلفية", NotificationManager.IMPORTANCE_MIN));
-            nb = new Notification.Builder(this, "dlkeep");
-        } else nb = new Notification.Builder(this);
-        Intent open = new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        nb.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("📥 مانع يحمّل")
-          .setContentText("يكمّل حتى لو طفّيت الشاشة").setOngoing(true)
-          .setContentIntent(PendingIntent.getActivity(this, 7, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-        startForeground(7007, nb.build());
+            nm.createNotificationChannel(new NotificationChannel("dlnow", "التحميل الشغّال", NotificationManager.IMPORTANCE_LOW));
+            nb = new Notification.Builder(c, "dlnow");
+        } else nb = new Notification.Builder(c);
+        Intent open = new Intent(c, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        String t = sTitle, x = sText;
+        nb.setSmallIcon(android.R.drawable.stat_sys_download).setOngoing(true).setOnlyAlertOnce(true)
+          .setContentTitle(t != null ? t : "📥 مانع يحمّل")
+          .setContentText(t != null && x != null ? x : "يكمّل حتى لو طفّيت الشاشة")
+          .setContentIntent(PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        if (t != null && sTotal > 0) nb.setProgress(sTotal, Math.min(sDone, sTotal), false);
+        return nb.build();
+    }
+
+    @Override public int onStartCommand(Intent in, int flags, int id) {
+        running = true;
+        Notification n = build(this);
+        startForeground(7007, n);
         try {
             if (wl == null) {
                 wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mane3:dl");

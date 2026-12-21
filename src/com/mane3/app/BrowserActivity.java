@@ -16,6 +16,7 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
+import android.app.NotificationManager;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
@@ -1876,7 +1877,7 @@ public class BrowserActivity extends Activity {
             r.setDescription("متصفح مانع");
             r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             boolean v = vaultDl();
-            if (v) { vaultDir(); FastDownloader.vaultDir(this, sp[0]); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE); }
+            if (v) { vaultDir(); FastDownloader.vaultDir(this, sp[0]); r.setDestinationInExternalFilesDir(this, "vault", name); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); }
             else { if (Build.VERSION.SDK_INT < 29) FastDownloader.pubDir(sp[0]); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Mane3/" + name); }
             if (mime != null) r.setMimeType(mime);
             return ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
@@ -3822,6 +3823,7 @@ public class BrowserActivity extends Activity {
     boolean epKeep;
 
     void epRun(List<String[]> l, String folder) {
+        epNotifCheck();
         if (!epKeep) { DlService.on(this); epKeep = true; }   // keeps the phone awake for the "finding" part too
         try { org.json.JSONObject j = epJob(); if (j != null && web.getUrl() != null && web.getUrl().startsWith("http") && !getSharedPreferences("b", 0).contains("srcurl:" + folder))
             getSharedPreferences("b", 0).edit().putString("srcurl:" + folder, web.getUrl()).apply(); } catch (Exception ignored) {}
@@ -3851,7 +3853,34 @@ public class BrowserActivity extends Activity {
         epNext();
     }
 
-    void epChipText(String s) { if (epChip != null) epChip.setText("📚 " + (epIdx + 1) + "/" + epQueue.size() + "  " + s + "  ✕"); }
+    void epChipText(String s) {
+        if (epChip != null) epChip.setText("📚 " + (epIdx + 1) + "/" + epQueue.size() + "  " + s + "  ✕");
+        if (epQueue != null) DlService.status(this, "📚 " + epFolder + " • " + (epIdx + 1) + "/" + epQueue.size(), s, epIdx, epQueue.size());   // 14.2 seen outside the browser too
+    }
+
+    /** 14.2 «ما استلم اشعارات»: the browser never asked for the notification permission (Android 13+) and never said they're off. */
+    void epNotifCheck() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9);
+                return;
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            boolean off = !nm.areNotificationsEnabled();
+            if (!off && Build.VERSION.SDK_INT >= 26) for (String c : new String[]{"dl", "dlnow", "dlfail"}) {
+                android.app.NotificationChannel ch = nm.getNotificationChannel(c);
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) off = true;
+            }
+            if (!off) return;
+            new AlertDialog.Builder(this).setTitle("🔕 إشعارات مانع طافية")
+                .setMessage("التحميل بيكمّل، بس ما راح تشوف التقدّم ولا «خلص التحميل».\n\nشغّلها من الإعدادات.")
+                .setPositiveButton("شغّلها", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    try { startActivity(new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())); }
+                    catch (Exception e) { try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {} }
+                }})
+                .setNegativeButton("بعدين", null).show();
+        } catch (Exception ignored) {}
+    }
 
     void epNext() {
         h.removeCallbacks(epTick);
@@ -4013,6 +4042,7 @@ public class BrowserActivity extends Activity {
     }
 
     void epStop(boolean user) {
+        DlService.status(this, null, null, 0, 0);
         if (epKeep) { epKeep = false; DlService.off(this); }
         h.removeCallbacks(epTick);
         h.removeCallbacks(epWait); epWaiting = null;
