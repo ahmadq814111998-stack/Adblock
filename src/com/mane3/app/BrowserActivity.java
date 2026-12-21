@@ -3346,6 +3346,16 @@ public class BrowserActivity extends Activity {
     int epIdx, epOk, epStep;
     long epStart, epFound;
     boolean epWatched;
+    int epWrong;
+
+    /** Episode number written as «الحلقة 7» / «حلقة ٧» / "Episode 7" / "ep 7"; -1 if none. */
+    static int epNumOf(String t) {
+        if (t == null) return -1;
+        StringBuilder b = new StringBuilder();
+        for (char c : t.toCharArray()) b.append(c >= '\u0660' && c <= '\u0669' ? (char) ('0' + (c - '\u0660')) : c);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:الحلقة|حلقة|(?<![a-z])episode|(?<![a-z])ep)\\.?\\s*(\\d{1,4})(?!\\d)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(b);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
     TextView epChip;
 
     List<String[]> parseEps(String v) {
@@ -3821,7 +3831,7 @@ public class BrowserActivity extends Activity {
         if (epQueue == null) return;
         epIdx++;
         if (epIdx >= epQueue.size()) { epStop(false); epDone(); epAfter(); return; }
-        grabMedia.clear(); grabSrc = null; epWatched = false; epStep = 0; epFound = 0;
+        grabMedia.clear(); grabSrc = null; epWatched = false; epStep = 0; epFound = 0; epWrong = 0;
         epStart = System.currentTimeMillis();
         epChipText("أدوّر على " + epQueue.get(epIdx)[1]);
         grab.stopLoading();
@@ -3846,6 +3856,23 @@ public class BrowserActivity extends Activity {
                 watch = o.optString("w", "");
             } catch (Exception ignored) {}
             long now = System.currentTimeMillis(), t = now - epStart;
+            // 14.0 «حلقة غلط»: the hidden page must still be THIS episode (a sidebar / watch link / site redirect can take it to another one)
+            int seen = epNumOf(grab.getTitle());
+            if (seen < 0) seen = epNumOf(Uri.decode(String.valueOf(grab.getUrl())).replaceAll("[-_/+.]", " "));
+            int wantN = -1; try { wantN = Integer.parseInt(epQueue.get(epIdx)[2].replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
+            if (seen > 0 && wantN > 0 && seen != wantN) {
+                grabMedia.clear(); grabSrc = null; epFound = 0;
+                if (++epWrong <= 2) {
+                    epWatched = true; epStart = now;   // don't follow that watch link again
+                    epChipText("↩️ فتح حلقة " + seen + " بدال " + wantN + "، أرجع");
+                    grab.stopLoading(); grab.loadUrl(epQueue.get(epIdx)[0]);
+                    h.postDelayed(epTick, 2500);
+                } else {
+                    epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false);
+                    epNext();
+                }
+                return;
+            }
             String src = grabSrc;
             String pick = src != null && !adLike(src) ? src : pickMain(new ArrayList<>(grabMedia), false);
             if (pick != null) {

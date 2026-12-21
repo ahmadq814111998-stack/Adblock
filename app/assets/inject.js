@@ -284,6 +284,13 @@
     var m = p.replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).match(/(?:الحلقة|حلقة|episode|ep)\s*(\d{1,4})(?!\d)/i);
     return m ? +m[1] : null;
   }
+  // words of a link's path without numbers / episode words: same series + season share it, another show or season doesn't
+  function epSig(u) {
+    try { var p = decodeURIComponent(new URL(u).pathname).toLowerCase(); } catch (e) { return ''; }
+    return p.replace(/[٠-٩\d]+/g, ' ').split(/[^؀-ۿa-z]+/).filter(function (w) {
+      return w.length > 1 && !/^(الحلقة|حلقة|episode|ep|watch|watching|مشاهدة|مترجمة|مترجم|مدبلجة|مدبلج|كاملة|والأخيرة|الأخيرة|والاخيرة|الاخيرة|اون|لاين|online|html|htm|php)$/.test(w);
+    }).join(' ');
+  }
   window.__eplist = function () {
     var site = function (h) { return h.replace(/^www\./, '').split('.').slice(-2).join('.'); };
     var me = site(location.hostname), groups = {}, here = location.href.split('#')[0];
@@ -296,8 +303,9 @@
       if (n == null) n = epNumUrl(u);
       if (n == null || n < 1) return;
       var key = (t.length <= 90 ? t : '').replace(/[٠-٩\d]+/g, '').replace(/الحلقة|حلقة|episode|ep\.?|والأخيرة|الأخيرة|مترجمة|مدبلجة|كاملة/gi, '').replace(/[^؀-ۿa-z]+/gi, '').toLowerCase();
-      var g = groups[key] = groups[key] || { k: key, l: [], seen: {}, here: false };
-      if (u === here) g.here = true;
+      var g = groups[key] = groups[key] || { k: key, l: [], seen: {}, here: false, hereSig: null, all: [] };
+      if (u === here) { g.here = true; g.hereSig = epSig(u); }
+      g.all.push({ n: n, u: u, t: (t && t.length <= 90 ? t : 'الحلقة ' + n), s: epSig(u) });
       if (g.seen[n]) return;
       g.seen[n] = 1;
       g.l.push({ n: n, u: u, t: (t && t.length <= 90 ? t : 'الحلقة ' + n) });
@@ -308,21 +316,53 @@
       if (!best || g.l.length > best.l.length || (g.l.length === best.l.length && g.here && !best.here)) best = g;
     });
     var out = best ? best.l : [];
+    // 14.0 «حلقة غلط»: the list mixed links of another season / show (same "الحلقة N" text) and the first one seen won.
+    // Keep the links that share this series' (and season's) path words when most links have such words.
+    if (best && best.all.length > 1) {
+      var cnt = {}, top = null;
+      best.all.forEach(function (e) { if (e.s) { cnt[e.s] = (cnt[e.s] || 0) + 1; if (!top || cnt[e.s] > cnt[top]) top = e.s; } });
+      var hs = epSig(here), want = null;
+      if (best.hereSig && cnt[best.hereSig]) want = best.hereSig;
+      else if (hs && cnt[hs] >= 2) want = hs;
+      else {   // on the series page: the path words of the page itself pick the season it shows, else the most common
+        var bestOv = 0, hw = hs ? hs.split(' ') : [];
+        Object.keys(cnt).forEach(function (s) {
+          if (cnt[s] < 2) return;
+          var ov = 0; s.split(' ').forEach(function (w) { if (hw.indexOf(w) >= 0) ov++; });
+          if (ov > bestOv || (ov === bestOv && want && cnt[s] > cnt[want])) { bestOv = ov; want = s; }
+        });
+        if (!want) want = top;
+      }
+      var mine = best.all.filter(function (e) { return e.s === want; });
+      var nums = {}; best.all.forEach(function (e) { nums[e.n] = 1; });
+      if (want && mine.length >= 2 && mine.length >= Object.keys(nums).length * 0.3) {
+        var seen = {}; out = [];
+        mine.forEach(function (e) { if (!seen[e.n]) { seen[e.n] = 1; out.push({ n: e.n, u: e.u, t: e.t }); } });
+      }
+    }
     out.sort(function (a, b) { return a.n - b.n; });
     return JSON.stringify(out);
   };
   // what the episode grabber needs from a page: direct video file links + a "watch" page link
   window.__grabinfo = function () {
-    var f = [], w = '';
+    var f = [], w = '', w2 = '', here = location.href.split('#')[0].split('?')[0].replace(/\/$/, '');
+    var h1 = document.querySelector('h1');
+    var cur = epNum((h1 ? h1.innerText : '') + ' ' + document.title);
+    if (cur == null) cur = epNumUrl(location.href);
     document.querySelectorAll('a[href]').forEach(function (a) {
       var u = a.href;
       if (/^https?:.*\.(mp4|mkv|webm)(\?|$)/i.test(u) && f.indexOf(u) < 0 && f.length < 20) f.push(u);
-      if (!w && u.indexOf('http') === 0 && u.split('#')[0] !== location.href.split('#')[0]) {
+      if (u.indexOf('http') === 0 && u.split('#')[0] !== location.href.split('#')[0]) {
         var t = (a.innerText || '').replace(/\s+/g, ' ').trim();
-        if ((t.length < 40 && /^(مشاهدة|شاهد|المشاهدة|سيرفرات المشاهدة|watch)/i.test(t)) || /\/(watch|watching)\/?$/i.test(u)) w = u;
+        if (!((t.length < 40 && /^(مشاهدة|شاهد|المشاهدة|سيرفرات المشاهدة|watch)/i.test(t)) || /\/(watch|watching)\/?$/i.test(u))) return;
+        // 14.0: a «شاهد الحلقة 7» link in the sidebar opened another episode's player
+        var n = epNum(t); if (n == null) n = epNumUrl(u);
+        if (cur != null && n != null && n !== cur) return;
+        if (!w && u.split('#')[0].indexOf(here + '/') === 0) w = u;      // this page + /watch/
+        else if (!w2) w2 = u;
       }
     });
-    return JSON.stringify({ f: f, w: w });
+    return JSON.stringify({ f: f, w: w || w2, n: cur });
   };
   // "server" tabs of a watch page (VideoTube / UpDown / Streamtape…): found next to a «سيرفرات المشاهدة» title
   function serverEls() {
