@@ -77,6 +77,7 @@ public class FastDownloader {
                 if (!ok || size < MIN_SIZE) { active.remove(url); fallback.run(); return; }  // system download tells its own reason if it fails
                 msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, use, size);
             } catch (Exception e) {
+                if (String.valueOf(e.getMessage()).startsWith("cut0:")) { active.remove(url); fallback.run(); return; }
                 String why = Why.explain(e.getMessage(), url);
                 Why.notifyFail(ctx.getApplicationContext(), name, why);
                 msg = "❌" + why;
@@ -154,8 +155,12 @@ public class FastDownloader {
         return null;
     }
 
-    static HttpURLConnection open(String u, Map<String, String> h, long from, long to) throws IOException {
+    static HttpURLConnection open(String u, Map<String, String> h, long from, long to) throws IOException { return open(u, h, from, to, false); }
+
+    /** fresh = new socket, no keep-alive: after a cut, a reused socket the server already closed fails again ("unexpected end"). */
+    static HttpURLConnection open(String u, Map<String, String> h, long from, long to, boolean fresh) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+        if (fresh) c.setRequestProperty("Connection", "close");
         c.setConnectTimeout(15000); c.setReadTimeout(30000);
         c.setInstanceFollowRedirects(true);
         for (Map.Entry<String, String> e : h.entrySet()) if (e.getValue() != null) c.setRequestProperty(e.getKey(), e.getValue());
@@ -168,7 +173,7 @@ public class FastDownloader {
     static long probe(String u, Map<String, String> h, boolean video) throws IOException {
         HttpURLConnection c = null;
         try {
-            c = open(u, h, 0, 0);
+            c = open(u, h, 0, 0, true);   // don't leave the check's socket open (some servers allow one per phone)
             int code = c.getResponseCode();
             if (code >= 400 && code != 416) throw new IOException("HTTP " + code);
             String ct = c.getContentType();
@@ -257,6 +262,7 @@ public class FastDownloader {
         final DlState.Item st = DlState.start(url, name, "⚡");
         st.total = size;
         final AtomicLong next = new AtomicLong(0), got = new AtomicLong(had);
+        final long had0 = had;
         final String[] err = {null};
         final ConcurrentLinkedQueue<long[]> redo = new ConcurrentLinkedQueue<>();   // ranges a worker gave back
         final AtomicInteger alive = new AtomicInteger(0);
@@ -265,6 +271,7 @@ public class FastDownloader {
         // 14.4 «تحمل بطيء»: one "busy" used to keep every later file at 1-2 connections; now start a bit above it, full after 10 min
         int conns = cap == null || capT == null || System.currentTimeMillis() - capT > 10 * 60000L ? CONNS : Math.min(CONNS, cap + 2);
         final AtomicLong lastBusy = new AtomicLong(0);
+        final java.util.concurrent.atomic.AtomicBoolean fresh = new java.util.concurrent.atomic.AtomicBoolean(false);
         long t0 = System.currentTimeMillis(), lastB = 0, lastT = t0;
         double speed = 0;
         // Round 1 with many connections; servers that say "busy" (503/429) make workers give their range back and quit,
@@ -290,7 +297,7 @@ public class FastDownloader {
                         for (int t = 0; pos <= to && err[0] == null; t++) {
                             HttpURLConnection c = null;
                             try {
-                                c = open(url, h, pos, to);
+                                c = open(url, h, pos, to, fresh.get());
                                 int code = c.getResponseCode();
                                 if (code != 206) throw new IOException("HTTP " + code);
                                 InputStream in = c.getInputStream();
@@ -310,6 +317,7 @@ public class FastDownloader {
                             } catch (IOException e) {
                                 String msg = e.getMessage() == null ? "" : e.getMessage();
                                 String lm = msg.toLowerCase(Locale.ROOT);
+                                if (lm.contains("reset") || lm.contains("unexpected end") || lm.contains("closed") || lm.contains("eof")) fresh.set(true);
                                 boolean tooMany = msg.equals("HTTP 503") || msg.equals("HTTP 429") || msg.equals("HTTP 509")
                                     || lm.contains("reset") || lm.contains("unexpected end") || lm.contains("closed") || lm.contains("refused");
                                 if (tooMany && alive.get() > 1) {          // server wants fewer connections: hand back and leave
@@ -318,9 +326,10 @@ public class FastDownloader {
                                     lastBusy.set(System.currentTimeMillis());
                                     return;
                                 }
-                                if (tooMany && ++busy <= 12) { try { Thread.sleep(Math.min(30000L, 2000L << Math.min(busy, 4))); } catch (InterruptedException ie) { return; } t = -1; continue; }
+                                // nothing ever came: give up sooner (~1 min), the phone's downloader tries next
+                                if (tooMany && ++busy <= (got.get() > had0 ? 12 : 4)) { try { Thread.sleep(Math.min(30000L, 2000L << Math.min(busy, 4))); } catch (InterruptedException ie) { return; } t = -1; continue; }
                                 // network hiccup (wifi switch, timeout): keep the bytes we have and keep trying from the same byte (~8 min)
-                                if (msg.startsWith("HTTP 4") || t >= 20 || busy > 12) { err[0] = msg; return; }
+                                if (msg.startsWith("HTTP 4") || t >= 20 || busy > (got.get() > had0 ? 12 : 4)) { err[0] = msg; return; }
                                 try { Thread.sleep(Math.min(30000L, 1500L * (t + 1))); } catch (InterruptedException ie) { return; }
                             } finally { if (c != null) c.disconnect(); }
                         }
@@ -357,6 +366,8 @@ public class FastDownloader {
             boolean keep = part != null && err[0] != null && !err[0].startsWith("⏹") && !err[0].startsWith("HTTP 4") && !doneChunks.isEmpty();
             if (file != null && !keep) { file.delete(); if (map != null) map.delete(); }
             nm.cancel(nid);
+            // 14.7: not one byte came (server cuts every connection we open) → the phone's own downloader gets a go
+            if (got.get() == had && err[0] != null && !err[0].startsWith("⏹") && !err[0].startsWith("HTTP 4")) throw new IOException("cut0:" + err[0]);
             throw new IOException(err[0] != null ? err[0] : "ما كمل");
         }
         if (part != null) {   // finished: give it its real name
