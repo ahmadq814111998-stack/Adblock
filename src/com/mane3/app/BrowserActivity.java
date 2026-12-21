@@ -4256,13 +4256,29 @@ public class BrowserActivity extends Activity {
         epChipText("⬇️ تتحمّل الحلقة " + ep[2] + "…");
         h.removeCallbacks(epWait);
         h.postDelayed(epWait, 3000);
-        if (epIdx + 1 < epQueue.size()) h.postDelayed(new Runnable() { public void run() {
-            if (epQueue != null && epWaiting != null && grab != null && epIdx + 1 < epQueue.size() && epPre == null) epFind(epIdx + 1);
-        }}, 4000);
+        epPreAt = 0;
+    }
+
+    // 14.4 «تحمل بطيء»: the hidden page plays the next episode while it looks, which ate the download's bandwidth.
+    // So look for the next one only near the end of this download (≥ 85% or under ~2 min left).
+    long epPreAt;
+    void epMaybePrefind() {
+        if (epQueue == null || epWaiting == null || grab == null || epPre != null || epIdx + 1 >= epQueue.size()) return;
+        if (epFindIdx == epIdx + 1 && epPreAt > 0) return;   // already looking
+        boolean late = false;
+        for (DlState.Item it : DlState.NOW.values()) {
+            if (it.total <= 0) continue;
+            long left = it.speed > 0 ? (it.total - it.done) / Math.max(1, it.speed) : Long.MAX_VALUE;
+            if (it.done * 100 / it.total >= 85 || ("⚡".equals(it.kind) && left < 120)) late = true;
+        }
+        if (!late) return;
+        epPreAt = System.currentTimeMillis();
+        epFind(epIdx + 1);
     }
 
     final Runnable epWait = new Runnable() { public void run() {
         if (epQueue == null || epWaiting == null) return;
+        epMaybePrefind();
         String st = "";
         org.json.JSONObject j = epJob();
         try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (epWaiting.equals(a.getJSONObject(k).getString("u"))) st = a.getJSONObject(k).optString("s", ""); } catch (Exception ignored) {}

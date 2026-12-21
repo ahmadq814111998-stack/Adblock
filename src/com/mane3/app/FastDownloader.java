@@ -38,6 +38,7 @@ public class FastDownloader {
     static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
     /** Hosts that answered "busy" with many connections: how many they tolerate. */
     static final Map<String, Integer> MAXC = new HashMap<>();
+    static final Map<String, Long> MAXT = new HashMap<>();   // 14.4: when the host last said "busy"
 
     public static void start(final Context ctx, final String url, final String name, final String mime, final Map<String, String> h,
                              final boolean video, final Fallback fallback, final Done done) {
@@ -251,8 +252,10 @@ public class FastDownloader {
         final ConcurrentLinkedQueue<long[]> redo = new ConcurrentLinkedQueue<>();   // ranges a worker gave back
         final AtomicInteger alive = new AtomicInteger(0);
         final String host = new URL(url).getHost();
-        Integer cap; synchronized (MAXC) { cap = MAXC.get(host); }
-        int conns = cap != null ? cap : CONNS;
+        Integer cap; Long capT; synchronized (MAXC) { cap = MAXC.get(host); capT = MAXT.get(host); }
+        // 14.4 «تحمل بطيء»: one "busy" used to keep every later file at 1-2 connections; now start a bit above it, full after 10 min
+        int conns = cap == null || capT == null || System.currentTimeMillis() - capT > 10 * 60000L ? CONNS : Math.min(CONNS, cap + 2);
+        final AtomicLong lastBusy = new AtomicLong(0);
         long t0 = System.currentTimeMillis(), lastB = 0, lastT = t0;
         double speed = 0;
         // Round 1 with many connections; servers that say "busy" (503/429) make workers give their range back and quit,
@@ -261,8 +264,8 @@ public class FastDownloader {
             if (round > 0 && redo.isEmpty()) break;
             final int n = round == 0 ? conns : 1;
             alive.set(n);
-            ExecutorService pool = Executors.newFixedThreadPool(n);
-            for (int k = 0; k < n; k++) pool.submit(new Runnable() { public void run() {
+            ExecutorService pool = Executors.newFixedThreadPool(CONNS);
+            final Runnable worker = new Runnable() { public void run() {
                 byte[] buf = new byte[65536];
                 try {
                     while (err[0] == null) {
@@ -302,7 +305,8 @@ public class FastDownloader {
                                     || lm.contains("reset") || lm.contains("unexpected end") || lm.contains("closed") || lm.contains("refused");
                                 if (tooMany && alive.get() > 1) {          // server wants fewer connections: hand back and leave
                                     redo.add(new long[]{pos, to});
-                                    synchronized (MAXC) { Integer cur = MAXC.get(host); MAXC.put(host, Math.max(1, Math.min(cur == null ? CONNS : cur, alive.get() - 1))); }
+                                    synchronized (MAXC) { Integer cur = MAXC.get(host); MAXC.put(host, Math.max(1, Math.min(cur == null ? CONNS : cur, alive.get() - 1))); MAXT.put(host, System.currentTimeMillis()); }
+                                    lastBusy.set(System.currentTimeMillis());
                                     return;
                                 }
                                 if (tooMany && ++busy <= 12) { try { Thread.sleep(Math.min(30000L, 2000L << Math.min(busy, 4))); } catch (InterruptedException ie) { return; } t = -1; continue; }
@@ -313,10 +317,17 @@ public class FastDownloader {
                         }
                     }
                 } finally { alive.decrementAndGet(); }
-            }});
-            pool.shutdown();
-            while (!pool.awaitTermination(1, TimeUnit.SECONDS)) {
+            }};
+            for (int k = 0; k < n; k++) pool.submit(worker);
+            long lastAdd = System.currentTimeMillis();
+            while (alive.get() > 0) {
+                Thread.sleep(1000);
                 long now = System.currentTimeMillis(), bb = got.get();
+                // calm for a while and pieces left: add a connection back (up to 8)
+                if (round == 0 && err[0] == null && alive.get() < CONNS && now - lastBusy.get() > 45000 && now - lastAdd > 20000 && next.get() < size) {
+                    alive.incrementAndGet(); pool.submit(worker); lastAdd = now;
+                    synchronized (MAXC) { Integer cur = MAXC.get(host); if (cur != null && cur < alive.get()) MAXC.put(host, alive.get()); }
+                }
                 double inst = (bb - lastB) * 1000.0 / Math.max(1, now - lastT);
                 speed = speed == 0 ? inst : speed * 0.7 + inst * 0.3;
                 lastB = bb; lastT = now;
@@ -327,6 +338,7 @@ public class FastDownloader {
                 nb.setProgress(100, pct, false).setContentText(pct + "% • " + mb(bb) + " / " + mb(size) + " • " + mb((long) speed) + "/ث" + left + " • " + Math.max(1, alive.get()) + "🔗");
                 nm.notify(nid, nb.build());
             }
+            pool.shutdown();
         }
         DlState.end(url);
         try { ch.close(); if (fos != null) fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
