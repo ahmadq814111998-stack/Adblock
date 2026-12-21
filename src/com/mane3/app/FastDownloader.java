@@ -61,7 +61,11 @@ public class FastDownloader {
             try {
                 // Hotlink-protected servers answer 403 to the wrong Referer/Origin: try what a real player sends.
                 long size = -1; IOException firstErr = null; Map<String, String> use = h; boolean ok = false;
+                // 14.10: he saw "3 downloading" and no file at all: the server check itself shows now (📥 + series line)
+                DlState.Item pre = DlState.start(url, name, "⚡"); pre.note = "⏳ يتصل بالسيرفر…";
                 for (int round = 0; round < 3 && !ok; round++) {
+                    if (round > 0) pre.note = "⏳ يتصل بالسيرفر (محاولة " + (round + 1) + ")…";
+                    if (DlState.stopped(url)) throw new IOException("⏹️ وقّفته");
                     if (round > 0) try { Thread.sleep(4000L * round); } catch (InterruptedException ie) { break; }   // connection was cut: wait, try again
                     boolean net = false;
                     for (Map<String, String> v : variants(url, h)) {
@@ -75,11 +79,12 @@ public class FastDownloader {
                     if (!net) break;
                 }
                 if (!ok || size < MIN_SIZE) { active.remove(url); fallback.run(); return; }  // system download tells its own reason if it fails
+                if (DlState.stopped(url)) throw new IOException("⏹️ وقّفته");   // run() would forget the stop
                 msg = FastDownloader.run(ctx.getApplicationContext(), url, name, mime, use, size);
             } catch (Exception e) {
                 if (String.valueOf(e.getMessage()).startsWith("cut0:")) { active.remove(url); fallback.run(); return; }
                 String why = Why.explain(e.getMessage(), url);
-                Why.notifyFail(ctx.getApplicationContext(), name, why);
+                if (!String.valueOf(e.getMessage()).contains("وقّفته")) Why.notifyFail(ctx.getApplicationContext(), name, why);
                 msg = "❌" + why;
             }
             active.remove(url);

@@ -4098,7 +4098,19 @@ public class BrowserActivity extends Activity {
 
     void epChipText(String s) {
         if (epChip != null) epChip.setText("📚 " + (epIdx + 1) + "/" + epQueue.size() + "  " + s + "  ✕");
-        if (epQueue != null) DlService.status(this, "📚 " + epFolder + " • " + (epIdx + 1) + "/" + epQueue.size(), s, epIdx, epQueue.size());   // 14.2 seen outside the browser too
+        if (epQueue == null) return;
+        // 14.10: each episode's state on its own line («الحلقة 2: 34% • 3.1 MB/ث», «الحلقة 3: ⏳ يتصل بالسيرفر…»); bar = episodes finished
+        StringBuilder b = new StringBuilder(s);
+        int ok = 0, all = 0;
+        org.json.JSONObject j = epJob();
+        try { JSONArray a = j.getJSONArray("eps"); all = a.length(); for (int k = 0; k < a.length(); k++) if ("ok".equals(a.getJSONObject(k).optString("s"))) ok++; } catch (Exception ignored) {}
+        for (DlState.Item it : DlState.NOW.values()) {
+            int n = epNo(it.name == null ? "" : it.name);
+            String line = it.total > 0 && it.done > 0 ? (it.done * 100 / it.total) + "%" + (it.speed > 0 ? " • " + mb(it.speed) + "/ث" : "")
+                : it.note != null && it.note.startsWith("⏳") ? it.note : "⏳ يبدأ…";
+            b.append("\n").append(n >= 0 ? "الحلقة " + n : it.name).append(": ").append(line);
+        }
+        DlService.status(this, "📚 " + epFolder + " • خلص " + ok + " من " + (all > 0 ? all : epQueue.size()), b.toString(), ok, all > 0 ? all : epQueue.size());
     }
 
     /** 14.2 «ما استلم اشعارات»: the browser never asked for the notification permission (Android 13+) and never said they're off. */

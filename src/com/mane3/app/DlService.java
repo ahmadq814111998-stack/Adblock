@@ -67,6 +67,7 @@ public class DlService extends Service {
           .setContentText(t != null && x != null ? x : "يكمّل حتى لو طفّيت الشاشة")
           .setContentIntent(PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         if (t != null && sTotal > 0) nb.setProgress(sTotal, Math.min(sDone, sTotal), false);
+        if (t != null && x != null) nb.setStyle(new Notification.BigTextStyle().bigText(x));   // one line per episode
         return nb.build();
     }
 
