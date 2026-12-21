@@ -1,10 +1,10 @@
 {
- "versionCode": 107,
- "versionName": "14.1",
- "notes": "🗑️ المحذوفة بالخزنة: اضغط على أي ملف وتقدر تمسحه نهائياً أو ترجعه، وفي زر «امسح الكل» يفضي المساحة مرة وحدة.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/79b73dd3ae9b4d27e1f6f91e9716825696ecb253/updates/Mane3.apk",
+ "versionCode": 108,
+ "versionName": "14.2",
+ "notes": "🔔 تنزيل كل الحلقات: صار في إشعار ثابت يبيّن المسلسل ووين وصل (يدوّر / يتحمّل • ٣ من ١٠) حتى وهو يدوّر على الحلقة، وإذا الإشعارات طافية يقولك ويوديك تشغّلها.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/c86bb05020e44b77082b263977c6e81d9449250b/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@79b73dd3ae9b4d27e1f6f91e9716825696ecb253/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@c86bb05020e44b77082b263977c6e81d9449250b/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
