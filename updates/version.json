@@ -1,10 +1,10 @@
 {
- "versionCode": 110,
- "versionName": "14.4",
- "notes": "⚡ التحميل أسرع: إذا السيرفر قال «زحمة» وقلّل الاتصالات يرجّعها شوي شوي لين ٨، والبحث عن الحلقة الجاية صار بس قرب نهاية الحلقة الحالية عشان ما ياكل من سرعة التحميل.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/e4f2e136fd9484334325468e1403d009d2610351/updates/Mane3.apk",
+ "versionCode": 111,
+ "versionName": "14.5",
+ "notes": "📚 كل الحلقات صار أسرع: تنزل حلقتين مع بعض بدال وحدة وحدة. تقدر تغيّرها من ⋮ ← «📚 كل الحلقات» (١ أو ٢ أو ٣).",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/a4e7067cebe9a18243332298c0ec1be1023cbfe3/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@e4f2e136fd9484334325468e1403d009d2610351/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@a4e7067cebe9a18243332298c0ec1be1023cbfe3/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
