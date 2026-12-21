@@ -3627,8 +3627,23 @@ public class BrowserActivity extends Activity {
         }});
     }
 
+    boolean epSkipBusy;
+
     void episodesDialog(final List<String[]> eps) {
-        if (epQueue != null) { epStatusDialog(); return; }
+        // 14.9 «اوقف اللي قاعد انزله لمن اطق كل حلقات»: the new list replaces whatever is downloading
+        boolean skip = epSkipBusy; epSkipBusy = false;
+        if (!skip && (epQueue != null || !DlState.NOW.isEmpty() || epRunningCount() > 0)) {
+            org.json.JSONObject j = epJob();
+            String what = j != null ? "«" + j.optString("f") + "»" : "تحميل";
+            new AlertDialog.Builder(this).setTitle("⏹️ في " + what + " يتحمّل الحين")
+                .setMessage("أوقفه (وأمسح اللي ما كمل منه) وأبدأ هالحلقات؟\nالحلقات اللي خلصت تظل عندك.")
+                .setPositiveButton("وقّفه وابدأ", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    epCancelNow();
+                    h.postDelayed(new Runnable() { public void run() { epSkipBusy = true; episodesDialog(eps); } }, 1500);   // let the stopped ones let go
+                }})
+                .setNegativeButton("خله يكمّل", null).show();
+            return;
+        }
         if (isProtected(web.getUrl())) { toast("هالموقع ما يسمح بالتحميل"); return; }
         tidyVault(); tidyDownloads();
         String folder = seriesName(web.getTitle());
@@ -4348,6 +4363,14 @@ public class BrowserActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("🗑️ ألغي كل التحميل؟")
             .setMessage("يوقف كل اللي يتحمّل الحين ويمسح الأجزاء اللي نزلت منه، وينسى قائمة الحلقات.\n\nالحلقات اللي خلصت تظل عندك.\nبعدها افتح صفحة المسلسل ← 📥 ← «كل الحلقات» وتبدأ من جديد.")
             .setPositiveButton("ألغِ الكل", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                int n = epCancelNow();
+                toast("🗑️ لغيت " + (n > 0 ? n + " تحميل" : "التحميل") + " • تقدر تبدأ من جديد");
+            }})
+            .setNegativeButton("لا", null).show();
+    }
+
+    /** Stops the series job and every running download, drops their half files. Returns how many downloads it stopped. */
+    int epCancelNow() {
                 org.json.JSONObject j = epJob();
                 epPut(null);   // first, so nothing comes back by itself
                 if (epQueue != null) epStop(true);
@@ -4366,9 +4389,7 @@ public class BrowserActivity extends Activity {
                 if (ds != null) for (File x : ds) { File[] in = x.isDirectory() ? x.listFiles() : new File[]{x}; if (in != null) for (File f : in) if (f.getName().startsWith(".part-")) f.delete(); }
                 File tmp = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
                 File[] ts = tmp.listFiles(); if (ts != null) for (File f : ts) if (f.getName().startsWith("hls-")) f.delete();
-                toast("🗑️ لغيت " + (n > 0 ? n + " تحميل" : "التحميل") + " • تقدر تبدأ من جديد");
-            }})
-            .setNegativeButton("لا", null).show();
+                return n;
     }
 
     void epStatusDialog() {
