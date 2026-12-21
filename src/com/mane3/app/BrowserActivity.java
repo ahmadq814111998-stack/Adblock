@@ -4279,7 +4279,10 @@ public class BrowserActivity extends Activity {
     }
 
     /** 14.5 «كل الحلقات بطيء»: how many episodes download at the same time (pref b/eppar, 1–3, default 2). */
-    int epPar() { return Math.max(1, Math.min(3, getSharedPreferences("b", 0).getInt("eppar", 2))); }
+    int epPar() {
+        if (grabSite != null && getSharedPreferences("b", 0).getBoolean("par1:" + grabSite, false)) return 1;   // this site refuses 2 at once
+        return Math.max(1, Math.min(3, getSharedPreferences("b", 0).getInt("eppar", 2)));
+    }
 
     /** Episodes of the job downloading right now. */
     int epRunningCount() {
@@ -4301,6 +4304,18 @@ public class BrowserActivity extends Activity {
         boolean done = st.equals("ok") || st.equals("x") || (st.startsWith("dm:") && !dmState(st).equals("run"))
             || (st.equals("q") && !EP_RUNNING.contains(epWaiting));
         int running = epRunningCount();
+        // 14.6 «دقيقة وما يمشي ولا ١٪»: some servers give one file per phone; the 2nd one sits at 0%.
+        // Stop it, go one by one for this site, and it comes back in the retry round.
+        if (running >= 2) {
+            long now = System.currentTimeMillis();
+            for (DlState.Item it : DlState.NOW.values()) if (it.done == 0 && now - it.started > 60000) {
+                getSharedPreferences("b", 0).edit().putBoolean("par1:" + grabSite, true).apply();
+                FastDownloader.lanes(1); HlsDownloader.lanes(1);
+                DlState.STOP.add(it.key);
+                toast("🐢 هالسيرفر ما يقبل حلقتين مع بعض • رجعت حلقة حلقة، والواقفة أعيدها بعدين");
+                break;
+            }
+        }
         if (!done && running < epPar() && epIdx + 1 < epQueue.size()) {   // a free lane: start finding the next one now
             epWaiting = null;
             h.postDelayed(new Runnable() { public void run() { epNext(); } }, 1500);
