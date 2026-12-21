@@ -1,10 +1,10 @@
 {
- "versionCode": 108,
- "versionName": "14.2",
- "notes": "🔔 تنزيل كل الحلقات: صار في إشعار ثابت يبيّن المسلسل ووين وصل (يدوّر / يتحمّل • ٣ من ١٠) حتى وهو يدوّر على الحلقة، وإذا الإشعارات طافية يقولك ويوديك تشغّلها.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/c86bb05020e44b77082b263977c6e81d9449250b/updates/Mane3.apk",
+ "versionCode": 109,
+ "versionName": "14.3",
+ "notes": "📚 تنزيل كل الحلقات صار أقوى: 🩺 «افحص وصلّح» بالخزنة (الناقصة، بدون صوت، القصيرة، المكررة) وينزّل الخربانة من جديد • يكشف الحلقة القصيرة بروحه ويعيدها • 🖼️ صورة لكل حلقة • ⚡ يدوّر على الحلقة الجاية وهو يحمّل • 🔁 إذا انقطع يكمّل من وين وقف.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/c5f83b422687d195a7ed5b2ef7e59798ec9ae524/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@c86bb05020e44b77082b263977c6e81d9449250b/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@c5f83b422687d195a7ed5b2ef7e59798ec9ae524/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
