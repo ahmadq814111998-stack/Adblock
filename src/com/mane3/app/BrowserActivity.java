@@ -2576,10 +2576,13 @@ public class BrowserActivity extends Activity {
         if (epQueue != null) sub = "📚 كل الحلقات: " + (epIdx + 1) + " من " + epQueue.size() + (epWaiting != null ? " • تتحمّل الحين" : " • أدوّر على الحلقة");
         else if (j != null) sub = "📚 " + j.optString("f") + ": باقي " + epRemaining(j).size();
         else sub = rows.isEmpty() ? "ما في تحميل شغّال الحين" : rows.size() + " شغّال";
-        String[][] grid = epQueue != null ? new String[][]{{"⏹️", "وقّف كل الحلقات"}, {"🔄", "حدّث"}} : j != null ? new String[][]{{"🔁", "كمّل الحلقات"}, {"🔄", "حدّث"}} : new String[][]{{"🔄", "حدّث"}, {"📂", "فيديوهاتي"}};
+        String[][] grid = epQueue != null ? new String[][]{{"⏹️", "وقّف كل الحلقات"}, {"🔄", "حدّث"}, {"🗑️", "ألغِ الكل"}}
+            : j != null ? new String[][]{{"🔁", "كمّل الحلقات"}, {"🔄", "حدّث"}, {"🗑️", "ألغِ الكل"}}
+            : !DlState.NOW.isEmpty() ? new String[][]{{"🔄", "حدّث"}, {"📂", "فيديوهاتي"}, {"🗑️", "ألغِ الكل"}} : new String[][]{{"🔄", "حدّث"}, {"📂", "فيديوهاتي"}};
         final boolean q = epQueue != null, job = j != null;
         sheet("📥 التحميلات", sub, null, grid, rows, new SheetCb() {
             public void grid(int i) {
+                if (i == 2) { epCancelAll(); return; }
                 if (q && i == 0) { epStop(true); downloadsNow(); }
                 else if (!q && job && i == 0) { epResume(true); }
                 else if ((q || job) ? i == 1 : i == 0) downloadsNow();
@@ -4340,6 +4343,34 @@ public class BrowserActivity extends Activity {
         msg("📚 كل الحلقات", m);
     }
 
+    /** 14.8 «ابي الغي اللي قاعد يحمل عشان احمل من جديد»: stop finding + every running download, drop half files and the job. */
+    void epCancelAll() {
+        new AlertDialog.Builder(this).setTitle("🗑️ ألغي كل التحميل؟")
+            .setMessage("يوقف كل اللي يتحمّل الحين ويمسح الأجزاء اللي نزلت منه، وينسى قائمة الحلقات.\n\nالحلقات اللي خلصت تظل عندك.\nبعدها افتح صفحة المسلسل ← 📥 ← «كل الحلقات» وتبدأ من جديد.")
+            .setPositiveButton("ألغِ الكل", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                org.json.JSONObject j = epJob();
+                epPut(null);   // first, so nothing comes back by itself
+                if (epQueue != null) epStop(true);
+                int n = 0;
+                for (String k : new ArrayList<>(DlState.NOW.keySet())) { DlState.STOP.add(k); n++; }   // they delete their own half files
+                if (j != null) try {
+                    JSONArray a = j.getJSONArray("eps");
+                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    for (int k = 0; k < a.length(); k++) { String st = a.getJSONObject(k).optString("s", "");
+                        if (st.startsWith("dm:") && dmState(st).equals("run")) { dm.remove(Long.parseLong(st.substring(3))); n++; } }
+                } catch (Exception ignored) {}
+                EP_RUNNING.clear(); epPre = null;
+                FastDownloader.lanes(1); HlsDownloader.lanes(1);
+                // half files kept for "continue" (14.3) go too
+                File[] ds = vaultDir().listFiles();
+                if (ds != null) for (File x : ds) { File[] in = x.isDirectory() ? x.listFiles() : new File[]{x}; if (in != null) for (File f : in) if (f.getName().startsWith(".part-")) f.delete(); }
+                File tmp = getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir();
+                File[] ts = tmp.listFiles(); if (ts != null) for (File f : ts) if (f.getName().startsWith("hls-")) f.delete();
+                toast("🗑️ لغيت " + (n > 0 ? n + " تحميل" : "التحميل") + " • تقدر تبدأ من جديد");
+            }})
+            .setNegativeButton("لا", null).show();
+    }
+
     void epStatusDialog() {
         if (epQueue == null) return;
         new AlertDialog.Builder(this).setTitle("📚 تحميل الحلقات")
@@ -4347,6 +4378,7 @@ public class BrowserActivity extends Activity {
                 + "\n\nأنزّلها وحدة وحدة عشان السيرفر ما يزحم. تقدر تطلع من المتصفح، يكمّل بروحه.")
             .setPositiveButton("كمّل", null)
             .setNegativeButton("⏹️ وقّف", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) { epStop(true); } })
+            .setNeutralButton("🗑️ ألغِ الكل", new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface x, int y) { epCancelAll(); } })
             .show();
     }
 
