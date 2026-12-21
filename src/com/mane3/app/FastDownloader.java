@@ -210,9 +210,26 @@ public class FastDownloader {
         nm.notify(nid, nb.build());
 
         boolean vault = ctx.getSharedPreferences("b", 0).getBoolean("dl_vault", false) && ctx.getExternalFilesDir("vault") != null;
-        Uri uri = null; File file = null; ParcelFileDescriptor pfd = null; FileOutputStream fos;
-        if (vault) {
-            file = unique(vaultDir(ctx, folder), name); fos = new FileOutputStream(file);
+        Uri uri = null; File file = null; ParcelFileDescriptor pfd = null; FileChannel fch = null; FileOutputStream fos = null;
+        // 14.3: files are written as hidden ".part-<name>" + a ".map" of finished 2 MB pieces, so a download cut by the
+        // phone / app closing continues from where it stopped next time (and a half file never counts as "have it")
+        File part = null, map = null; final Set<Long> doneChunks = Collections.synchronizedSet(new HashSet<Long>());
+        if (vault || Build.VERSION.SDK_INT < 29) {
+            File dir = vault ? vaultDir(ctx, folder) : pubDir(folder);
+            part = new File(dir, ".part-" + name); map = new File(dir, ".part-" + name + ".map");
+            if (part.exists() && map.exists()) {
+                try (BufferedReader r = new BufferedReader(new FileReader(map))) {
+                    String first = r.readLine();
+                    if (first != null && first.trim().equals(String.valueOf(size))) {
+                        String l; while ((l = r.readLine()) != null) { try { doneChunks.add(Long.parseLong(l.trim())); } catch (Exception ignored) {} }
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (doneChunks.isEmpty()) { part.delete(); try (FileWriter w = new FileWriter(map)) { w.write(size + "\n"); } }
+            RandomAccessFile raf = new RandomAccessFile(part, "rw");
+            if (raf.length() != size) raf.setLength(size);
+            fch = raf.getChannel();
+            file = part;
         } else if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put("_display_name", name); v.put("mime_type", mime);
@@ -221,13 +238,15 @@ public class FastDownloader {
             if (uri == null) throw new IOException("ما قدرت أسوي الملف");
             pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw");
             fos = new FileOutputStream(pfd.getFileDescriptor());
-        } else {
-            file = unique(pubDir(folder), name); fos = new FileOutputStream(file);
         }
-        final FileChannel ch = fos.getChannel();
+        final FileChannel ch = fch != null ? fch : fos.getChannel();
+        final File mapF = map;
+        long had = 0;
+        for (Long c0 : doneChunks) had += Math.min(size, c0 + CHUNK) - c0;
+        if (had > 0) nb.setContentText("🔁 أكمّل من " + (had * 100 / size) + "%");
         final DlState.Item st = DlState.start(url, name, "⚡");
         st.total = size;
-        final AtomicLong next = new AtomicLong(0), got = new AtomicLong(0);
+        final AtomicLong next = new AtomicLong(0), got = new AtomicLong(had);
         final String[] err = {null};
         final ConcurrentLinkedQueue<long[]> redo = new ConcurrentLinkedQueue<>();   // ranges a worker gave back
         final AtomicInteger alive = new AtomicInteger(0);
@@ -251,7 +270,10 @@ public class FastDownloader {
                         long from, to;
                         long[] r = redo.poll();
                         if (r != null) { from = r[0]; to = r[1]; }
-                        else { from = next.getAndAdd(CHUNK); if (from >= size) return; to = Math.min(size, from + CHUNK) - 1; }
+                        else {
+                            do { from = next.getAndAdd(CHUNK); } while (from < size && doneChunks.contains(from));   // already there from last time
+                            if (from >= size) return; to = Math.min(size, from + CHUNK) - 1;
+                        }
                         long pos = from; int busy = 0;
                         for (int t = 0; pos <= to && err[0] == null; t++) {
                             HttpURLConnection c = null;
@@ -269,6 +291,10 @@ public class FastDownloader {
                                 }
                                 in.close();
                                 t = -1; busy = 0;   // progress made: reset tries
+                                if (pos > to && mapF != null) {   // the piece this range ends is complete (redo ranges are piece tails)
+                                    long c0 = (to / CHUNK) * CHUNK;
+                                    if (doneChunks.add(c0)) synchronized (doneChunks) { try (FileWriter w = new FileWriter(mapF, true)) { w.write(c0 + "\n"); } catch (IOException ignored) {} }
+                                }
                             } catch (IOException e) {
                                 String msg = e.getMessage() == null ? "" : e.getMessage();
                                 String lm = msg.toLowerCase(Locale.ROOT);
@@ -303,12 +329,20 @@ public class FastDownloader {
             }
         }
         DlState.end(url);
-        try { ch.close(); fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
+        try { ch.close(); if (fos != null) fos.close(); if (pfd != null) pfd.close(); } catch (Exception ignored) {}
         if (err[0] != null || got.get() < size) {
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);
-            if (file != null) file.delete();
+            // keep the half file for next time, unless he stopped it or the link is dead (4xx)
+            boolean keep = part != null && err[0] != null && !err[0].startsWith("⏹") && !err[0].startsWith("HTTP 4") && !doneChunks.isEmpty();
+            if (file != null && !keep) { file.delete(); if (map != null) map.delete(); }
             nm.cancel(nid);
             throw new IOException(err[0] != null ? err[0] : "ما كمل");
+        }
+        if (part != null) {   // finished: give it its real name
+            File fin = unique(part.getParentFile(), name);
+            if (!part.renameTo(fin)) throw new IOException("ما قدرت أسمّي الملف");
+            if (map != null) map.delete();
+            file = fin;
         }
         if (uri != null) { ContentValues v = new ContentValues(); v.put("is_pending", 0); ctx.getContentResolver().update(uri, v, null, null); }
         long secs = Math.max(1, (System.currentTimeMillis() - t0) / 1000);

@@ -2040,9 +2040,9 @@ public class BrowserActivity extends Activity {
         try {
             File[] fs = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Mane3").listFiles();
             if (fs != null) for (File f : fs) {
-                if (f.isDirectory()) { File[] in = f.listFiles(); if (in != null) for (File g : in) if (g.isFile() && seen.add(f.getName() + "/" + g.getName()))
+                if (f.isDirectory()) { File[] in = f.listFiles(); if (in != null) for (File g : in) if (g.isFile() && !g.getName().startsWith(".") && seen.add(f.getName() + "/" + g.getName()))
                     out.add(new Object[]{g.getName(), Uri.fromFile(g), g.length(), g.lastModified(), -1L, g, f.getName()}); }
-                else if (f.isFile() && seen.add("/" + f.getName())) out.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f.lastModified(), -1L, f, ""});
+                else if (f.isFile() && !f.getName().startsWith(".") && seen.add("/" + f.getName())) out.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f.lastModified(), -1L, f, ""});
             }
         } catch (Exception e) { }
         Collections.sort(out, new Comparator<Object[]>() { public int compare(Object[] a, Object[] b) { return Long.compare((Long) b[3], (Long) a[3]); } });
@@ -2717,6 +2717,15 @@ public class BrowserActivity extends Activity {
             line.setOrientation(LinearLayout.HORIZONTAL); line.setGravity(Gravity.CENTER_VERTICAL);
             line.setPadding(px(14), px(11), px(14), px(11));
             line.setBackground(round(Color.parseColor("#162236"), 12));
+            if (r.length > 4 && r[4] != null) {
+                android.widget.ImageView iv = new android.widget.ImageView(this);
+                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                iv.setBackground(round(Color.parseColor("#0B1220"), 8));
+                if (Build.VERSION.SDK_INT >= 21) iv.setClipToOutline(true);
+                LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(px(88), px(50)); il.setMarginEnd(px(10));
+                line.addView(iv, il);
+                thumbInto(iv, r[4]);
+            }
             LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL);
             TextView a = new TextView(this); a.setText(r[0]); a.setTextColor(Color.WHITE); a.setTextSize(15); tx.addView(a);
             if (r.length > 1 && r[1] != null && !r[1].isEmpty()) { TextView b = new TextView(this); b.setText(r[1]); b.setTextColor(Color.parseColor("#94A3B8")); b.setTextSize(12.5f); b.setPadding(0, px(2), 0, 0); tx.addView(b); }
@@ -2738,6 +2747,7 @@ public class BrowserActivity extends Activity {
     }
 
     static String[] rowOf(String title, String sub, String pill, String head) { return new String[]{title, sub, pill, head}; }
+    static String[] rowOf(String title, String sub, String pill, String head, String thumb) { return new String[]{title, sub, pill, head, thumb}; }
 
     /** "03 - Ted Lasso الموسم الثاني الحلقة 3.mp4" → "الحلقة 3" when it's inside its series folder. */
     static String shortEp(String name, String folder) {
@@ -2781,7 +2791,7 @@ public class BrowserActivity extends Activity {
             {linked ? "🔄" : "🔗", linked ? "زامن الحين" : "اربط تلفوني"}, {"📥", "التحميلات"}, {"📂", "فيديوهاتي"}};
         final List<String[]> rows = new ArrayList<>();
         for (int k = 0; k < dirs.size(); k++) {
-            File[] in = dirs.get(k).listFiles();
+            File[] in = dirs.get(k).listFiles(new java.io.FileFilter() { public boolean accept(File x) { return !x.getName().startsWith("."); } });
             String where = seriesWhere(dirs.get(k)).replace("\n", "").trim();
             rows.add(rowOf("📚 " + dirs.get(k).getName(), (in == null ? 0 : in.length) + " حلقة" + (where.isEmpty() ? "" : "  •  " + where), null, k == 0 ? "📚 المسلسلات" : null));
         }
@@ -2912,6 +2922,10 @@ public class BrowserActivity extends Activity {
     void purgeTrash() {
         File[] fs = new File(vaultDir(), ".trash").listFiles();
         if (fs != null) for (File f : fs) if (System.currentTimeMillis() - f.lastModified() > 3L * 86400000L) f.delete();
+        // 14.3: half downloads nobody came back for
+        File[] ds = vaultDir().listFiles();
+        if (ds != null) for (File d : ds) { File[] in = d.isDirectory() ? d.listFiles() : new File[]{d}; if (in != null) for (File f : in)
+            if (f.getName().startsWith(".part-") && System.currentTimeMillis() - f.lastModified() > 3L * 86400000L) f.delete(); }
     }
 
     /** "  • ⏯️ الحلقة 4 عند 12:30" — where he is in this series. */
@@ -2938,32 +2952,208 @@ public class BrowserActivity extends Activity {
         for (File f : l) if (f.getName().toLowerCase(Locale.ROOT).endsWith(".ts")) tss.add(f);
         String[][] grid = {
             tss.isEmpty() ? new String[]{"▶️", "شغّلها كلها"} : new String[]{"🔧", "صلّح الصوت (" + tss.size() + ")"},
-            {"🧹", "شيل المكرر"}, {"📤", "أرسل لتلفون ثاني"}, {"🔓", "طلّعها للتنزيلات"}};
+            {"🩺", "افحص وصلّح"}, {"📤", "أرسل لتلفون ثاني"}, {"🔓", "طلّعها للتنزيلات"}};
         List<String[]> rows = new ArrayList<>();
         for (int k = 0; k < l.size(); k++) {
             String pr = progress(l.get(k).getName());
             String ic = pr.startsWith("✅") ? "✅ " : pr.startsWith("⏯") ? "⏯️ " : "🎬 ";
-            rows.add(rowOf(ic + shortEp(l.get(k).getName(), dir.getName()), fileSub(l.get(k)), null, k == 0 ? "الحلقات" : null));
+            rows.add(rowOf(ic + shortEp(l.get(k).getName(), dir.getName()), fileSub(l.get(k)), null, k == 0 ? "الحلقات" : null, l.get(k).getPath()));
         }
         final boolean fol = following(dir.getName());
         rows.add(0, rowOf("🔔 تابع المسلسل", "أي حلقة جديدة تنزل بروحها للخزنة", fol ? "on" : "off", "🔔"));
-        if (rows.size() > 1) rows.set(1, rowOf(rows.get(1)[0], rows.get(1)[1], null, "الحلقات"));
+        if (rows.size() > 1) rows.set(1, rowOf(rows.get(1)[0], rows.get(1)[1], null, "الحلقات", rows.get(1)[4]));
         String busy = epBusy(dir.getName()).trim();
         String where = seriesWhere(dir).replace("\n", "").trim();
         sheet("📚 " + dir.getName(), l.size() + " حلقة" + (where.isEmpty() ? "" : "  •  " + where) + (busy.isEmpty() ? "" : "  •  " + busy),
             new Runnable() { public void run() { vaultList(); } }, grid, rows, new SheetCb() {
             public void grid(int w) {
                 if (w == 0) { if (tss.isEmpty()) playFiles(l, 0); else fixTs(tss, new Runnable() { public void run() { vaultSeries(dir); } }); }
-                else if (w == 1) {
-                    List<Object[]> it = new ArrayList<>();
-                    for (final File f : l) it.add(new Object[]{f.getName(), Uri.fromFile(f), f.length(), f, new Runnable() { public void run() { binFile(f); } }});
-                    dedupe(it, new Runnable() { public void run() { vaultSeries(dir); } });
-                }
+                else if (w == 1) healthCheck(dir);   // 14.3: covers «شيل المكرر» too
                 else if (w == 2) sendFiles(l, dir.getName());
                 else moveManyOut(l);
             }
             public void row(int i) { if (i == 0) { follow(dir.getName(), !fol); vaultSeries(dir); } else vaultActions(l.get(i - 1), l, i - 1); }
         });
+    }
+
+
+    // ---------- 14.3 🩺 series check: missing / silent / short / broken / doubled episodes, and fix them ----------
+    static class Health {
+        final List<File> silent = new ArrayList<>(), shortF = new ArrayList<>(), broken = new ArrayList<>(), extra = new ArrayList<>();
+        final List<Integer> missing = new ArrayList<>();
+        long median;
+        int files;
+        boolean ok() { return silent.isEmpty() && shortF.isEmpty() && broken.isEmpty() && extra.isEmpty() && missing.isEmpty(); }
+        List<File> bad() { List<File> l = new ArrayList<>(silent); l.addAll(shortF); l.addAll(broken); return l; }
+    }
+
+    /** Looks at every episode file of a vault series folder (off the UI thread). */
+    Health scanSeries(File dir, Set<Integer> expected) {
+        Health hh = new Health();
+        File[] in = dir.listFiles();
+        Map<Integer, List<File>> by = new TreeMap<>();
+        Map<File, long[]> info = new HashMap<>();
+        if (in != null) for (File f : in) {
+            if (!f.isFile() || f.getName().startsWith(".")) continue;
+            int n = epNo(f.getName());
+            if (n < 0) continue;
+            hh.files++;
+            long[] x = avInfo(null, f);
+            info.put(f, x);
+            if (!by.containsKey(n)) by.put(n, new ArrayList<File>());
+            by.get(n).add(f);
+        }
+        List<File> kept = new ArrayList<>();
+        for (Map.Entry<Integer, List<File>> e : by.entrySet()) {   // doubled: keep sound > picture > length > size
+            File best = null; long bs = -1;
+            for (File f : e.getValue()) {
+                long[] x = info.get(f);
+                long sc = (x[1] == 1 ? 8L : 0) * 1000000000000L + (x[0] == 1 ? 4L : 0) * 1000000000000L + Math.max(0, x[2]) * 1000L + f.length() / 1000000L;
+                if (sc > bs) { bs = sc; best = f; }
+            }
+            for (File f : e.getValue()) if (f != best) hh.extra.add(f);
+            kept.add(best);
+        }
+        List<Long> ds = new ArrayList<>();
+        for (File f : kept) { long[] x = info.get(f); if (x[0] == 1 && x[2] > 0) ds.add(x[2]); }
+        Collections.sort(ds);
+        hh.median = ds.isEmpty() ? 0 : ds.get(ds.size() / 2);
+        for (File f : kept) {
+            long[] x = info.get(f);
+            if (x[0] != 1) hh.broken.add(f);   // no picture / can't be read
+            else if (x[1] == 0) hh.silent.add(f);
+            else if (ds.size() >= 3 && x[2] > 0 && x[2] < hh.median * 6 / 10) hh.shortF.add(f);   // a trailer, an ad or a cut file
+        }
+        Set<Integer> all = new TreeSet<>(by.keySet());
+        if (expected != null) all.addAll(expected);
+        int max = all.isEmpty() ? 0 : Collections.max(all);
+        int top = by.isEmpty() ? 0 : Collections.max(by.keySet());
+        for (int n = 1; n <= max; n++) if (!by.containsKey(n) && (expected == null || expected.contains(n) || n < top)) hh.missing.add(n);
+        return hh;
+    }
+
+    static String nums(List<File> l) {
+        List<String> o = new ArrayList<>(); for (File f : l) o.add(String.valueOf(epNo(f.getName())));
+        return android.text.TextUtils.join("، ", o);
+    }
+
+    /** Episode numbers the current job (if it's this series) expects. */
+    Set<Integer> jobNums(String folder) {
+        org.json.JSONObject j = epJob();
+        if (j == null || !folder.equals(j.optString("f"))) return null;
+        Set<Integer> s = new HashSet<>();
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) { String x = a.getJSONObject(k).optString("n").replaceAll("[^0-9]", ""); if (!x.isEmpty()) s.add(Integer.parseInt(x)); } } catch (Exception ignored) {}
+        return s;
+    }
+
+    void healthCheck(final File dir) {
+        if (epQueue != null && dir.getName().equals(epFolder)) { toast("⏳ بعده ينزّل هالمسلسل، افحصه لمن يخلص"); return; }
+        toast("🩺 أفحص الحلقات…");
+        final Set<Integer> exp = jobNums(dir.getName());
+        new Thread(new Runnable() { public void run() {
+            final Health hh = scanSeries(dir, exp);
+            runOnUiThread(new Runnable() { public void run() {
+                if (hh.ok()) { msg("🩺 " + dir.getName(), "✅ كل الحلقات (" + hh.files + ") سليمة: فيها صورة وصوت، ومدتها قريبة من بعض، وما في ناقص ولا مكرر."); return; }
+                StringBuilder m = new StringBuilder();
+                if (!hh.missing.isEmpty()) m.append("🕳️ ناقصة: ").append(android.text.TextUtils.join("، ", hh.missing)).append("\n\n");
+                if (!hh.silent.isEmpty()) m.append("🔇 بدون صوت: ").append(nums(hh.silent)).append("\n\n");
+                if (!hh.shortF.isEmpty()) m.append("⏱️ أقصر بوايد من الباقي (").append(tfmt(hh.median / 1000.0)).append("): ").append(nums(hh.shortF)).append("\n(إعلان أو تريلر أو ناقصة)\n\n");
+                if (!hh.broken.isEmpty()) m.append("💔 ما تشتغل: ").append(nums(hh.broken)).append("\n\n");
+                if (!hh.extra.isEmpty()) m.append("👯 نسخ مكررة: ").append(nums(hh.extra)).append(" (أخلي الأحسن)\n\n");
+                m.append("🔧 «صلّحها» تودي الخربانة والمكررة لـ♻️ المحذوفة (ترجعها لين ٣ أيام) وتنزّل الخربانة والناقصة من جديد.");
+                new AlertDialog.Builder(BrowserActivity.this).setTitle("🩺 " + dir.getName()).setMessage(m.toString())
+                    .setPositiveButton("🔧 صلّحها", new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                        Set<Integer> redo = new TreeSet<>(hh.missing);
+                        for (File f : hh.extra) binFile(f);
+                        for (File f : hh.bad()) { redo.add(epNo(f.getName())); binFile(f); }
+                        if (redo.isEmpty()) { toast("🧹 شلت المكرر"); vaultSeries(dir); return; }
+                        refetch(dir.getName(), redo);
+                    }})
+                    .setNegativeButton("بعدين", null).show();
+            }});
+        }}).start();
+    }
+
+    /** Download these episode numbers of a series again: from its saved job, or from the series page it came from. */
+    void refetch(final String folder, final Set<Integer> redo) {
+        if (epQueue != null) { toast("⏳ في تحميل حلقات شغّال، جرّب بعده"); return; }
+        org.json.JSONObject j = epJob();
+        if (j != null && folder.equals(j.optString("f"))) {
+            try {
+                JSONArray a = j.getJSONArray("eps");
+                Set<Integer> inJob = new HashSet<>();
+                for (int k = 0; k < a.length(); k++) {
+                    org.json.JSONObject e = a.getJSONObject(k); String x = e.optString("n").replaceAll("[^0-9]", "");
+                    if (x.isEmpty()) continue;
+                    inJob.add(Integer.parseInt(x));
+                    if (redo.contains(Integer.parseInt(x))) e.put("s", "");
+                }
+                epPut(j);
+                if (inJob.containsAll(redo)) { epResume(true); return; }
+            } catch (Exception ignored) {}
+        }
+        String u = getSharedPreferences("b", 0).getString("srcurl:" + folder, "");
+        if (u.isEmpty()) {
+            msg("📚 " + folder, "ما أعرف صفحة هالمسلسل.\n\nافتح صفحة المسلسل بالمتصفح، وبعدين 📥 ← «كل الحلقات»: يعطيك الناقصة بس (" + android.text.TextUtils.join("، ", redo) + ").");
+            return;
+        }
+        toast("🔍 أفتح صفحة المسلسل وأدوّر على الحلقات…");
+        final WebView probe = new WebView(this);
+        setupGrab(probe);
+        rootView.addView(probe, 0, new FrameLayout.LayoutParams(1, 1));
+        probe.loadUrl(u);
+        h.postDelayed(new Runnable() { public void run() {
+            probe.evaluateJavascript("window.__eplist?__eplist():'[]'", new ValueCallback<String>() { public void onReceiveValue(String v) {
+                try { rootView.removeView(probe); probe.destroy(); } catch (Exception ignored) {}
+                List<String[]> eps = parseEps(v);
+                Set<Integer> have = haveNums(savedFiles(), folder);
+                List<String[]> miss = new ArrayList<>();
+                for (String[] e : eps) { String x = e[2].replaceAll("[^0-9]", ""); if (!x.isEmpty() && !have.contains(Integer.parseInt(x))) miss.add(e); }
+                if (eps.isEmpty()) { msg("📚 " + folder, "ما قدرت أقرا قائمة الحلقات من الموقع.\n\nافتح صفحة المسلسل، وبعدين 📥 ← «كل الحلقات»."); return; }
+                if (miss.isEmpty()) { msg("📚 " + folder, "✅ كل الحلقات اللي بالموقع عندك."); return; }
+                if (epQueue != null) return;
+                try {
+                    JSONArray ja = new JSONArray();
+                    for (String[] e : eps) { String x = e[2].replaceAll("[^0-9]", ""); boolean got = !x.isEmpty() && have.contains(Integer.parseInt(x));
+                        ja.put(new org.json.JSONObject().put("u", e[0]).put("t", e[1]).put("n", e[2]).put("s", got ? "ok" : "")); }
+                    epPut(new org.json.JSONObject().put("f", folder).put("eps", ja).put("tries", 0).put("paused", false));
+                } catch (Exception ignored) {}
+                epRun(miss, folder);
+            }});
+        }}, 9000);
+    }
+
+    // ---------- 14.3 🖼️ a picture from the middle of each episode, so a wrong one shows at a glance ----------
+    static final java.util.concurrent.ExecutorService THUMBS = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    void thumbInto(final android.widget.ImageView iv, final String path) {
+        final File f = new File(path);
+        final File c = new File(new File(getCacheDir(), "thumbs"), Integer.toHexString(path.hashCode()) + "_" + f.length() + ".jpg");
+        THUMBS.submit(new Runnable() { public void run() {
+            Bitmap b = null;
+            try {
+                if (c.exists()) b = android.graphics.BitmapFactory.decodeFile(c.getPath());
+                else {
+                    android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
+                    try {
+                        r.setDataSource(path);
+                        String d = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+                        long us = d == null ? 60000000L : Long.parseLong(d) * 1000L / 2;
+                        Bitmap fr = r.getFrameAtTime(us, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        if (fr != null) {
+                            int w = 240, hgt = Math.max(1, fr.getHeight() * w / Math.max(1, fr.getWidth()));
+                            b = Bitmap.createScaledBitmap(fr, w, hgt, true);
+                            if (b != fr) fr.recycle();
+                            c.getParentFile().mkdirs();
+                            java.io.FileOutputStream o = new java.io.FileOutputStream(c);
+                            b.compress(Bitmap.CompressFormat.JPEG, 75, o); o.close();
+                        }
+                    } finally { try { r.release(); } catch (Exception ignored) {} }
+                }
+            } catch (Throwable ignored) {}
+            final Bitmap fb = b;
+            if (fb != null) iv.post(new Runnable() { public void run() { iv.setImageBitmap(fb); } });
+        }});
     }
 
     void playFiles(final List<File> l, final int i) {
@@ -3595,7 +3785,7 @@ public class BrowserActivity extends Activity {
         File[] top = vaultDir().listFiles();
         if (top == null) return 0;
         for (File f : top) {
-            if (!f.isFile()) continue;
+            if (!f.isFile() || f.getName().startsWith(".")) continue;
             String[] t = tidyName(f.getName());
             if (t == null) continue;
             File d = FastDownloader.vaultDir(this, t[0]);
@@ -3759,6 +3949,39 @@ public class BrowserActivity extends Activity {
         } } catch (Exception ignored) {}
         if (busy) return;
         final List<String[]> left = epRemaining(j);
+        final File sdir = new File(vaultDir(), j.optString("f"));
+        if (left.isEmpty() && !j.optBoolean("chk") && sdir.isDirectory()) {   // 14.3 ⏱️ one look at what came before saying "all done"
+            try { j.put("chk", true); } catch (Exception ignored) {}
+            epPut(j);
+            final Set<Integer> mine = jobNums(j.optString("f"));
+            new Thread(new Runnable() { public void run() {
+                final Health hh = scanSeries(sdir, null);
+                runOnUiThread(new Runnable() { public void run() {
+                    org.json.JSONObject jj = epJob();
+                    if (jj == null || epQueue != null) return;
+                    Set<Integer> redo = new TreeSet<>();
+                    for (File f : hh.extra) if (mine != null && mine.contains(epNo(f.getName()))) binFile(f);
+                    for (File f : hh.bad()) if (mine != null && mine.contains(epNo(f.getName()))) { redo.add(epNo(f.getName())); binFile(f); }
+                    if (redo.isEmpty() || jj.optInt("tries", 0) >= 5) { epAfter(); return; }
+                    try {
+                        JSONArray a = jj.getJSONArray("eps");
+                        for (int k = 0; k < a.length(); k++) { org.json.JSONObject e = a.getJSONObject(k); String x = e.optString("n").replaceAll("[^0-9]", "");
+                            if (!x.isEmpty() && redo.contains(Integer.parseInt(x))) e.put("s", ""); }
+                        jj.put("tries", jj.optInt("tries", 0) + 1);
+                    } catch (Exception ignored) {}
+                    epPut(jj);
+                    Why.notifyDone(BrowserActivity.this, "⏱️ أعيد الحلقة " + android.text.TextUtils.join("، ", redo) + " من " + jj.optString("f"),
+                        "طلعت أقصر بوايد من الباقي أو ما تشتغل (ودّيتها ♻️ المحذوفة)، بنزّلها من جديد.");
+                    final org.json.JSONObject fj = jj;
+                    h.postDelayed(new Runnable() { public void run() {
+                        if (epQueue != null || isFinishing()) return;
+                        List<String[]> l2 = epRemaining(fj);
+                        if (!l2.isEmpty()) epRun(l2, fj.optString("f")); else epAfter();
+                    }}, 5000);
+                }});
+            }}).start();
+            return;
+        }
         if (left.isEmpty()) {
             epPut(null);
             String f = j.optString("f");
@@ -3828,7 +4051,7 @@ public class BrowserActivity extends Activity {
         try { org.json.JSONObject j = epJob(); if (j != null && web.getUrl() != null && web.getUrl().startsWith("http") && !getSharedPreferences("b", 0).contains("srcurl:" + folder))
             getSharedPreferences("b", 0).edit().putString("srcurl:" + folder, web.getUrl()).apply(); } catch (Exception ignored) {}
         epFolder = folder;
-        epQueue = l; epIdx = -1; epOk = 0; epFailed.clear();
+        epQueue = l; epIdx = -1; epOk = 0; epFailed.clear(); epPre = null;
         grabSite = site(Uri.parse(l.get(0)[0]).getHost());
         if (grab == null) {
             grab = new WebView(this);
@@ -3882,28 +4105,51 @@ public class BrowserActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    // 14.3 ⚡ while one episode downloads, the hidden page already finds the next one's link (epPre), so the next starts at once
+    int epFindIdx, epGen;
+    String[] epPre;   // {index, link, page, title, time}
+
     void epNext() {
         h.removeCallbacks(epTick);
         if (epQueue == null) return;
         epIdx++;
-        if (epIdx >= epQueue.size()) { epStop(false); epDone(); epAfter(); return; }
+        if (epIdx >= epQueue.size()) { epPre = null; epStop(false); epDone(); epAfter(); return; }
+        String[] pre = epPre; epPre = null;
+        if (pre != null && Integer.parseInt(pre[0]) == epIdx && System.currentTimeMillis() - Long.parseLong(pre[4]) < 30 * 60000L) {
+            epChipText("⚡ لقيتها من قبل");
+            epSave(pre[1], pre[2], pre[3]); epWaitFor(epQueue.get(epIdx));
+            return;
+        }
+        epFind(epIdx);
+    }
+
+    void epFind(int idx) {
+        h.removeCallbacks(epTick);
+        epFindIdx = idx; epGen++;
         grabMedia.clear(); grabSrc = null; epWatched = false; epStep = 0; epFound = 0; epWrong = 0;
         epStart = System.currentTimeMillis();
-        epChipText("أدوّر على " + epQueue.get(epIdx)[1]);
+        if (idx == epIdx) epChipText("أدوّر على " + epQueue.get(idx)[1]);
         grab.stopLoading();
-        grab.loadUrl(epQueue.get(epIdx)[0]);
+        grab.loadUrl(epQueue.get(idx)[0]);
         h.postDelayed(epTick, 2500);
     }
 
+    /** Pre-find gave up / done: the hidden page goes quiet (its player would eat the download's bandwidth). */
+    void epPreQuiet() { epGen++; h.removeCallbacks(epTick); try { grab.stopLoading(); grab.loadUrl("about:blank"); } catch (Exception ignored) {} }
+
     final Runnable epTick = new Runnable() { public void run() {
         if (epQueue == null || grab == null) return;
+        final boolean pre = epFindIdx != epIdx;
+        if (pre && (epFindIdx >= epQueue.size() || epWaiting == null)) return;
+        final String[] fe = epQueue.get(epFindIdx);
+        final int gen = epGen;
         epStep++;
         inject(grab);
         String want = epSrvUsed != null ? epSrvUsed : srvFor(grabSite);
         JSONArray bad = new JSONArray(); for (String x : getSharedPreferences("b", 0).getStringSet("srvbad:" + grabSite, new HashSet<String>())) bad.put(x);
         if (grabSite != null && grabSite.contains("topcin")) bad.put("VideoTube");   // he found it: picture only
         grab.evaluateJavascript("window.__autonext=false;window.__found=" + (epFound > 0) + ";window.__badSrv=" + bad + ";window.__wantSrv=" + org.json.JSONObject.quote(want) + ";window.__cmd&&__cmd('grab'," + epStep + ");window.__grabinfo?__grabinfo():''", new ValueCallback<String>() { public void onReceiveValue(String v) {
-            if (epQueue == null) return;
+            if (epQueue == null || gen != epGen) return;   // a newer search took over
             String watch = "";
             try {
                 org.json.JSONObject o = new org.json.JSONObject(new JSONArray("[" + v + "]").getString(0));
@@ -3915,52 +4161,59 @@ public class BrowserActivity extends Activity {
             // 14.0 «حلقة غلط»: the hidden page must still be THIS episode (a sidebar / watch link / site redirect can take it to another one)
             int seen = epNumOf(grab.getTitle());
             if (seen < 0) seen = epNumOf(Uri.decode(String.valueOf(grab.getUrl())).replaceAll("[-_/+.]", " "));
-            int wantN = -1; try { wantN = Integer.parseInt(epQueue.get(epIdx)[2].replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
+            int wantN = -1; try { wantN = Integer.parseInt(fe[2].replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
             if (seen > 0 && wantN > 0 && seen != wantN) {
                 grabMedia.clear(); grabSrc = null; epFound = 0;
                 if (++epWrong <= 2) {
                     epWatched = true; epStart = now;   // don't follow that watch link again
-                    epChipText("↩️ فتح حلقة " + seen + " بدال " + wantN + "، أرجع");
-                    grab.stopLoading(); grab.loadUrl(epQueue.get(epIdx)[0]);
+                    if (!pre) epChipText("↩️ فتح حلقة " + seen + " بدال " + wantN + "، أرجع");
+                    grab.stopLoading(); grab.loadUrl(fe[0]);
                     h.postDelayed(epTick, 2500);
-                } else {
-                    epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false);
+                } else if (pre) epPreQuiet();
+                else {
+                    epFailed.add(fe[1]); epMark(fe[0], false);
                     epNext();
                 }
                 return;
             }
             String src = grabSrc;
             String pick = src != null && !adLike(src) ? src : pickMain(new ArrayList<>(grabMedia), false);
+            if (pick == null && t > 80000) pick = pickMain(new ArrayList<>(grabMedia), true);
             if (pick != null) {
-                if (epFound == 0) { epFound = now; epChipText("لقيتها ✅"); }
+                if (epFound == 0) { epFound = now; if (!pre) epChipText("لقيتها ✅"); }
                 // give the player 3s more so the real stream (master playlist) shows up, not the first thing it touched
-                if (now - epFound >= 3000 || src != null) { epSave(pick); epWaitFor(epQueue.get(epIdx)); return; }
+                if (now - epFound >= 3000 || src != null || t > 80000) {
+                    if (pre) {
+                        epPre = new String[]{String.valueOf(epFindIdx), pick, String.valueOf(grab.getUrl()), grab.getTitle() == null ? "" : grab.getTitle(), String.valueOf(now)};
+                        epPreQuiet();
+                    } else { epSave(pick, String.valueOf(grab.getUrl()), grab.getTitle()); epWaitFor(fe); }
+                    return;
+                }
             } else if (!epWatched && t > 12000 && !watch.isEmpty()) {
                 epWatched = true; epStart = now - 4000;
                 grab.loadUrl(watch);
             } else if (t > 80000) {   // room for trying 3 more servers
-                String last = pickMain(new ArrayList<>(grabMedia), true);
-                if (last != null) { epSave(last); epWaitFor(epQueue.get(epIdx)); return; }
-                epFailed.add(epQueue.get(epIdx)[1]); epMark(epQueue.get(epIdx)[0], false);
+                if (pre) { epPreQuiet(); return; }   // look again normally when its turn comes
+                epFailed.add(fe[1]); epMark(fe[0], false);
                 epNext(); return;
             }
             h.postDelayed(epTick, 2000);
         }});
     }};
 
-    void epSave(String u) {
+    void epSave(String u, String gUrl, String gTitle) {
         final String[] ep = epQueue.get(epIdx);
         int total = 0; org.json.JSONObject jj = epJob();
         try { total = jj.getJSONArray("eps").length(); } catch (Exception ignored) {}
         String fname = epFolder + "/" + pad(ep[2], total) + " - " + epFolder + " الحلقة " + ep[2].replaceAll("[^0-9]", "");
         EP_RUNNING.add(ep[0]);
         try { JSONArray a = jj.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (ep[0].equals(a.getJSONObject(k).getString("u"))) a.getJSONObject(k).put("s", "q"); epPut(jj); } catch (Exception ignored) {}
-        String t = grab.getTitle();
+        String t = gTitle;
         if (t != null) t = t.replaceAll("[\\\\/:*?\"<>|\\n\\r\\t]", " ").replaceAll("\\s+", " ").trim();
         if (t == null || t.length() < 2 || t.startsWith("http") || t.contains("about:")) t = ep[1];
         if (t.length() > 70) t = t.substring(0, 70).trim();
         if (!t.replaceAll("[٠-٩]", "").contains(ep[2])) t = t + " - الحلقة " + ep[2];
-        String page = grab.getUrl() != null && grab.getUrl().startsWith("http") ? grab.getUrl() : ep[0];
+        String page = gUrl != null && gUrl.startsWith("http") ? gUrl : ep[0];
         String ua = grab.getSettings().getUserAgentString();
         epOk++;
         if (u.toLowerCase(Locale.ROOT).contains(".m3u8")) {
@@ -4003,6 +4256,9 @@ public class BrowserActivity extends Activity {
         epChipText("⬇️ تتحمّل الحلقة " + ep[2] + "…");
         h.removeCallbacks(epWait);
         h.postDelayed(epWait, 3000);
+        if (epIdx + 1 < epQueue.size()) h.postDelayed(new Runnable() { public void run() {
+            if (epQueue != null && epWaiting != null && grab != null && epIdx + 1 < epQueue.size() && epPre == null) epFind(epIdx + 1);
+        }}, 4000);
     }
 
     final Runnable epWait = new Runnable() { public void run() {

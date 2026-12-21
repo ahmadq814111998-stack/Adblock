@@ -212,22 +212,49 @@ public class HlsDownloader {
     /** Fetches segments in order with 8 connections into out. done[0] = segments written so far (shared progress). */
     static void pull(String init, List<String> segs, OutputStream out, final Map<String, String> hh, ExecutorService pool,
                      int[] done, int total, long[] bytes, long t0, Notification.Builder nb, NotificationManager nm, int nid, String what) throws Exception {
-        if (init != null) out.write(fetch(init, hh));
-        List<Future<byte[]>> fs = new ArrayList<>();
-        int sub = 0, n = segs.size(); long lastN = 0;
-        for (int i = 0; i < n; i++) {
+        pull(init, segs, out, hh, pool, done, total, bytes, t0, nb, nm, nid, what, 0, null, null);
+    }
+
+    /** 14.3: segments into a temp file that survives the app being closed; next time it continues after the last saved piece.
+     *  Side file "<f>.n" = "<key>\n<pieces done>\n<bytes>". key = what this stream is (pieces count + first piece path). */
+    static void pullTo(File f, String init, List<String> segs, final Map<String, String> hh, ExecutorService pool,
+                       int[] done, int total, long[] bytes, long t0, Notification.Builder nb, NotificationManager nm, int nid, String what) throws Exception {
+        File rec = new File(f.getPath() + ".n");
+        String p0 = segs.get(0); try { p0 = new URL(p0).getPath(); } catch (Exception ignored) {}
+        String key = segs.size() + "|" + noQuery(p0);
+        int skip = 0; long len = 0;
+        try (BufferedReader r = new BufferedReader(new FileReader(rec))) {
+            if (key.equals(r.readLine())) { skip = Integer.parseInt(r.readLine().trim()); len = Long.parseLong(r.readLine().trim()); }
+        } catch (Exception e) { skip = 0; len = 0; }
+        if (skip <= 0 || skip > segs.size() || f.length() < len) { skip = 0; len = 0; f.delete(); }
+        else { RandomAccessFile raf = new RandomAccessFile(f, "rw"); raf.setLength(len); raf.close(); done[0] += skip; bytes[0] += len; }
+        OutputStream o = new BufferedOutputStream(new FileOutputStream(f, skip > 0), 1 << 20);
+        try { pull(init, segs, o, hh, pool, done, total, bytes, t0, nb, nm, nid, what, skip, f, new String[]{key, rec.getPath()}); }
+        finally { o.close(); }
+    }
+
+    static void pull(String init, List<String> segs, OutputStream out, final Map<String, String> hh, ExecutorService pool,
+                     int[] done, int total, long[] bytes, long t0, Notification.Builder nb, NotificationManager nm, int nid, String what,
+                     int skip, File f, String[] rec) throws Exception {
+        if (init != null && skip == 0) out.write(fetch(init, hh));
+        Map<Integer, Future<byte[]>> fs = new HashMap<>();
+        int sub = skip, n = segs.size(); long lastN = 0;
+        for (int i = skip; i < n; i++) {
             while (sub < n && sub < i + 24) {
-                final String s = segs.get(sub++);
-                fs.add(pool.submit(new Callable<byte[]>() { public byte[] call() throws Exception { return fetch(s, hh); } }));
+                final String s = segs.get(sub);
+                fs.put(sub++, pool.submit(new Callable<byte[]>() { public byte[] call() throws Exception { return fetch(s, hh); } }));
             }
-            byte[] b = fs.get(i).get();
-            fs.set(i, null);
+            byte[] b = fs.remove(i).get();
             out.write(b); bytes[0] += b.length; done[0]++;
-            DlState.Item st = DlState.NOW.get(cur.get());
+            if (rec != null && ((i + 1) % 10 == 0 || i == n - 1)) {   // what's safely on disk, for next time
+                out.flush();
+                try (FileWriter w = new FileWriter(rec[1])) { w.write(rec[0] + "\n" + (i + 1) + "\n" + f.length() + "\n"); } catch (IOException ignored) {}
+            }
+            DlState.Item st = cur.get() == null ? null : DlState.NOW.get(cur.get());
             if (st != null) { st.done = done[0]; st.total = total; st.speed = (long) (bytes[0] * 1000.0 / Math.max(1, System.currentTimeMillis() - t0)); st.note = FastDownloader.mb(bytes[0]) + (what.isEmpty() ? "" : " " + what.trim()); }
             if (DlState.stopped(cur.get())) throw new IOException("⏹️ وقّفته");
             long now = System.currentTimeMillis();
-            if (now - lastN > 1000 || i == n - 1) {
+            if (nb != null && (now - lastN > 1000 || i == n - 1)) {
                 lastN = now;
                 double sp = bytes[0] * 1000.0 / Math.max(1, now - t0);
                 nb.setProgress(total, done[0], false).setContentText(what + done[0] * 100 / total + "% • " + FastDownloader.mb(bytes[0]) + " • " + FastDownloader.mb((long) sp) + "/ث");
@@ -597,22 +624,27 @@ public class HlsDownloader {
             file = FastDownloader.unique(FastDownloader.pubDir(folder), name);
         }
         File tmp = ctx.getExternalCacheDir() != null ? ctx.getExternalCacheDir() : ctx.getCacheDir();
-        File vTmp = new File(tmp, "hls-v-" + nid), aTmp = new File(tmp, "hls-a-" + nid);
+        // 14.3: same temp names for the same episode, so a cut download continues (old ones cleaned after 2 days)
+        String tk = Integer.toHexString((folder + "/" + name).hashCode());
+        File vTmp = new File(tmp, "hls-v-" + tk), aTmp = new File(tmp, "hls-a-" + tk);
+        File[] old = tmp.listFiles();
+        if (old != null) for (File o : old) if (o.getName().startsWith("hls-") && System.currentTimeMillis() - o.lastModified() > 2 * 86400000L) o.delete();
+        boolean keepTmp = false;
+        // a vault / old-phone file is written hidden first, so a half file never counts as "have it"
+        File target = file;
+        if (file != null) file = new File(file.getParentFile(), ".part-" + file.getName());
         ExecutorService pool = Executors.newFixedThreadPool(8);
         try {
             int total = segs.size() + (sep ? aSegs.size() : 0);
             int[] done = {0}; long[] bytes = {0}; long t0 = System.currentTimeMillis();
             if (sep) {
-                OutputStream vo = new BufferedOutputStream(new FileOutputStream(vTmp), 1 << 20);
-                try { pull(init, segs, vo, h, pool, done, total, bytes, t0, nb, nm, nid, "🎬 "); } finally { vo.close(); }
-                OutputStream ao = new BufferedOutputStream(new FileOutputStream(aTmp), 1 << 20);
-                try { pull(aInit, aSegs, ao, h, pool, done, total, bytes, t0, nb, nm, nid, "🔊 "); } finally { ao.close(); }
+                pullTo(vTmp, init, segs, h, pool, done, total, bytes, t0, nb, nm, nid, "🎬 ");
+                pullTo(aTmp, aInit, aSegs, h, pool, done, total, bytes, t0, nb, nm, nid, "🔊 ");
                 nb.setProgress(0, 0, true).setContentText("🔧 أركّب الصوت على الصورة…"); nm.notify(nid, nb.build());
                 if (uri != null) { pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw"); mux(vTmp, aTmp, pfd.getFileDescriptor(), null); pfd.close(); pfd = null; }
                 else mux(vTmp, aTmp, null, file.getPath());
             } else if (remux) {
-                OutputStream vo = new BufferedOutputStream(new FileOutputStream(vTmp), 1 << 20);
-                try { pull(init, segs, vo, h, pool, done, total, bytes, t0, nb, nm, nid, ""); } finally { vo.close(); }
+                pullTo(vTmp, init, segs, h, pool, done, total, bytes, t0, nb, nm, nid, "");
                 nb.setProgress(0, 0, true).setContentText("🔧 أرتّب الملف (MP4)…"); nm.notify(nid, nb.build());
                 try {
                     if (uri != null) { pfd = ctx.getContentResolver().openFileDescriptor(uri, "rw"); mux(vTmp, vTmp, pfd.getFileDescriptor(), null); pfd.close(); pfd = null; }
@@ -633,8 +665,18 @@ public class HlsDownloader {
             if (uri != null) ctx.getContentResolver().delete(uri, null, null);
             if (file != null) file.delete();
             nm.cancel(nid);
+            String em = String.valueOf(e.getMessage());
+            keepTmp = !em.contains("⏹") && !em.contains("HTTP 4");   // cut / network: continue next time
             throw e;
-        } finally { pool.shutdownNow(); vTmp.delete(); aTmp.delete(); }
+        } finally {
+            pool.shutdownNow();
+            if (!keepTmp) for (File x : new File[]{vTmp, aTmp, new File(vTmp.getPath() + ".n"), new File(aTmp.getPath() + ".n")}) x.delete();
+        }
+        if (target != null) {   // finished: real name
+            File fin = FastDownloader.unique(target.getParentFile(), target.getName());
+            if (!file.renameTo(fin)) throw new IOException("ما قدرت أسمّي الملف");
+            file = fin;
+        }
         if (uri != null) { ContentValues v = new ContentValues(); v.put("is_pending", 0); ctx.getContentResolver().update(uri, v, null, null); }
         Uri open = uri != null ? uri : Uri.fromFile(file);
         Intent view = Why.viewIntent(ctx, file != null ? VaultProvider.uriFor(file) : uri, mime);
