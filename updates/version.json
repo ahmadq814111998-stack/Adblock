@@ -1,10 +1,10 @@
 {
- "versionCode": 111,
- "versionName": "14.5",
- "notes": "📚 كل الحلقات صار أسرع: تنزل حلقتين مع بعض بدال وحدة وحدة. تقدر تغيّرها من ⋮ ← «📚 كل الحلقات» (١ أو ٢ أو ٣).",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/a4e7067cebe9a18243332298c0ec1be1023cbfe3/updates/Mane3.apk",
+ "versionCode": 112,
+ "versionName": "14.6",
+ "notes": "🐢 إذا السيرفر ما يقبل حلقتين مع بعض (الثانية واقفة على ٠٪ دقيقة)، يرجع حلقة حلقة لهالموقع بروحه ويعيد الواقفة بعدين.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/aa44158468b15f7692488a0cfc2793b997da0679/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@a4e7067cebe9a18243332298c0ec1be1023cbfe3/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@aa44158468b15f7692488a0cfc2793b997da0679/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
