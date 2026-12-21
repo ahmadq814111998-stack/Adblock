@@ -1,10 +1,10 @@
 {
- "versionCode": 115,
- "versionName": "14.9",
- "notes": "📚 لمن تضغط «كل الحلقات» وفي شي يتحمّل، يسألك «وقّفه وابدأ» ويوقف القديم ويبدأ الجديد.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/d6a3e5a8a4919421dbb4c2b84ca4d4fdf6c8c353/updates/Mane3.apk",
+ "versionCode": 116,
+ "versionName": "14.10",
+ "notes": "🔔 إشعار المسلسل صار يبيّن كل حلقة وين وصلت (٣٤٪ • السرعة، أو «يتصل بالسيرفر…»)، والشريط يبيّن كم حلقة خلصت.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/762c9573cc76905ec1af1298b46a1261abacfa0b/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@d6a3e5a8a4919421dbb4c2b84ca4d4fdf6c8c353/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@762c9573cc76905ec1af1298b46a1261abacfa0b/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
