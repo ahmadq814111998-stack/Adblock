@@ -3984,6 +3984,7 @@ public class BrowserActivity extends Activity {
         }
         if (left.isEmpty()) {
             epPut(null);
+            FastDownloader.lanes(1); HlsDownloader.lanes(1);
             String f = j.optString("f");
             boolean inVault = new File(vaultDir(), f).isDirectory(), inDl = false;
             for (Object[] x : savedFiles()) if (f.equals(x[6])) { inDl = true; break; }
@@ -4047,6 +4048,7 @@ public class BrowserActivity extends Activity {
 
     void epRun(List<String[]> l, String folder) {
         epNotifCheck();
+        FastDownloader.lanes(epPar()); HlsDownloader.lanes(epPar());
         if (!epKeep) { DlService.on(this); epKeep = true; }   // keeps the phone awake for the "finding" part too
         try { org.json.JSONObject j = epJob(); if (j != null && web.getUrl() != null && web.getUrl().startsWith("http") && !getSharedPreferences("b", 0).contains("srcurl:" + folder))
             getSharedPreferences("b", 0).edit().putString("srcurl:" + folder, web.getUrl()).apply(); } catch (Exception ignored) {}
@@ -4276,6 +4278,20 @@ public class BrowserActivity extends Activity {
         epFind(epIdx + 1);
     }
 
+    /** 14.5 «كل الحلقات بطيء»: how many episodes download at the same time (pref b/eppar, 1–3, default 2). */
+    int epPar() { return Math.max(1, Math.min(3, getSharedPreferences("b", 0).getInt("eppar", 2))); }
+
+    /** Episodes of the job downloading right now. */
+    int epRunningCount() {
+        int c = 0;
+        org.json.JSONObject j = epJob();
+        try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) {
+            org.json.JSONObject e = a.getJSONObject(k); String st = e.optString("s", "");
+            if ((st.equals("q") && EP_RUNNING.contains(e.getString("u"))) || (st.startsWith("dm:") && dmState(st).equals("run"))) c++;
+        } } catch (Exception ignored) {}
+        return c;
+    }
+
     final Runnable epWait = new Runnable() { public void run() {
         if (epQueue == null || epWaiting == null) return;
         epMaybePrefind();
@@ -4284,6 +4300,12 @@ public class BrowserActivity extends Activity {
         try { JSONArray a = j.getJSONArray("eps"); for (int k = 0; k < a.length(); k++) if (epWaiting.equals(a.getJSONObject(k).getString("u"))) st = a.getJSONObject(k).optString("s", ""); } catch (Exception ignored) {}
         boolean done = st.equals("ok") || st.equals("x") || (st.startsWith("dm:") && !dmState(st).equals("run"))
             || (st.equals("q") && !EP_RUNNING.contains(epWaiting));
+        int running = epRunningCount();
+        if (!done && running < epPar() && epIdx + 1 < epQueue.size()) {   // a free lane: start finding the next one now
+            epWaiting = null;
+            h.postDelayed(new Runnable() { public void run() { epNext(); } }, 1500);
+            return;
+        }
         if (done) {
             epWaiting = null;
             if (st.equals("x")) epChipText("❌ ما نزلت • أعيدها بالأخير");
@@ -4291,7 +4313,7 @@ public class BrowserActivity extends Activity {
             return;
         }
         long m = (System.currentTimeMillis() - epWaitStart) / 60000;
-        if (epQueue != null && epIdx < epQueue.size()) epChipText("⬇️ تتحمّل الحلقة " + epQueue.get(epIdx)[2] + (m > 0 ? " (" + m + " د)" : "") + "…");
+        if (epQueue != null && epIdx < epQueue.size()) epChipText(running > 1 ? "⬇️ تتحمّل " + running + " حلقات مع بعض…" : "⬇️ تتحمّل الحلقة " + epQueue.get(epIdx)[2] + (m > 0 ? " (" + m + " د)" : "") + "…");
         h.postDelayed(this, 3000);
     }};
 
@@ -4476,6 +4498,7 @@ public class BrowserActivity extends Activity {
             vlcHere() ? "🎬 شغّل فيديوهاتي بـVLC: " + (getSharedPreferences("b", 0).getBoolean("vlcall", false) ? "شغّال ✅" : "طافي (مشغّل مانع)") : "",
             "🔒 الخزنة (فيديوهات مخفية)",
             "⚡ التحميل السريع (8 اتصالات): " + (getSharedPreferences("b", 0).getBoolean("fast", true) ? "شغّال ✅" : "طافي"),
+            "📚 كل الحلقات: " + epPar() + (epPar() == 1 ? " حلقة بالمرة" : " حلقات مع بعض"),
             "🔍 ابحث في الصفحة",
             "🌐 ترجم الصفحة للعربي",
             "🌙 الوضع الليلي للمواقع: " + (darkOn() ? "شغّال ✅" : "طافي"),
@@ -4604,6 +4627,14 @@ public class BrowserActivity extends Activity {
             else if (it.startsWith("📂")) openDownloads();
             else if (it.startsWith("🎬 شغّل فيديوهاتي بـVLC")) { boolean v = !getSharedPreferences("b", 0).getBoolean("vlcall", false); getSharedPreferences("b", 0).edit().putBoolean("vlcall", v).apply(); toast(v ? "🎬 فيديوهاتي تنفتح بـVLC" : "▶️ فيديوهاتي تنفتح بمشغّل مانع"); }
             else if (it.startsWith("🔒 الخزنة")) openVault();
+            else if (it.startsWith("📚 كل الحلقات: ")) {
+                final String[] ch = {"1 — حلقة حلقة (أخف على السيرفر)", "2 — حلقتين مع بعض (أسرع) ⭐", "3 — ثلاث مع بعض (إذا النت قوي)"};
+                new AlertDialog.Builder(this).setTitle("📚 كم حلقة تنزل مع بعض؟").setSingleChoiceItems(ch, epPar() - 1, new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){
+                    getSharedPreferences("b", 0).edit().putInt("eppar", w + 1).apply();
+                    if (epQueue != null) { FastDownloader.lanes(w + 1); HlsDownloader.lanes(w + 1); }
+                    toast("📚 " + (w + 1) + (w == 0 ? " حلقة بالمرة" : " حلقات مع بعض")); d.dismiss();
+                }}).show();
+            }
             else if (it.startsWith("⚡ التحميل السريع")) { boolean f = !getSharedPreferences("b", 0).getBoolean("fast", true); getSharedPreferences("b", 0).edit().putBoolean("fast", f).apply(); toast(f ? "⚡ التحميل السريع شغّال" : "التحميل العادي"); }
             else if (it.startsWith("🌍")) { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW, Uri.parse(cur)), "افتح في…")); } catch (Exception ignored) {} }
             else if (it.startsWith("📤 شارك مانع")) startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,

@@ -40,7 +40,16 @@ public class HlsDownloader {
     }
 
     /** For many episodes at once: two streams at a time, the rest wait their turn. */
-    static final ExecutorService QUEUE = Executors.newFixedThreadPool(1);
+    // one file at a time by default (many sites cut a 2nd/3rd file from the same phone); 14.5: series jobs open a 2nd lane
+    static final ThreadPoolExecutor QUEUE = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
+
+    static void lanes(int n) {
+        n = Math.max(1, Math.min(3, n));
+        synchronized (QUEUE) {
+            if (n > QUEUE.getMaximumPoolSize()) { QUEUE.setMaximumPoolSize(n); QUEUE.setCorePoolSize(n); }
+            else { QUEUE.setCorePoolSize(n); QUEUE.setMaximumPoolSize(n); }
+        }
+    }
 
     public static void queue(final Context ctx, final String url, final String title, final Map<String, String> headers, final Done done) {
         if (!active.add(url)) return;

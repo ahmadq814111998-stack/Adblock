@@ -34,7 +34,16 @@ public class FastDownloader {
     static final int CONNS = 8;
     static final long CHUNK = 2L * 1024 * 1024;
     static final long MIN_SIZE = 3L * 1024 * 1024;
-    static final ExecutorService QUEUE = Executors.newFixedThreadPool(1);   // one file at a time: many sites cut a 2nd/3rd file from the same phone
+    // one file at a time by default (many sites cut a 2nd/3rd file from the same phone); 14.5: series jobs open a 2nd lane
+    static final ThreadPoolExecutor QUEUE = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
+
+    static void lanes(int n) {
+        n = Math.max(1, Math.min(3, n));
+        synchronized (QUEUE) {
+            if (n > QUEUE.getMaximumPoolSize()) { QUEUE.setMaximumPoolSize(n); QUEUE.setCorePoolSize(n); }
+            else { QUEUE.setCorePoolSize(n); QUEUE.setMaximumPoolSize(n); }
+        }
+    }
     static final Set<String> active = Collections.synchronizedSet(new HashSet<String>());
     /** Hosts that answered "busy" with many connections: how many they tolerate. */
     static final Map<String, Integer> MAXC = new HashMap<>();
