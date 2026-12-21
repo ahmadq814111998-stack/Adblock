@@ -1,10 +1,10 @@
 {
- "versionCode": 109,
- "versionName": "14.3",
- "notes": "📚 تنزيل كل الحلقات صار أقوى: 🩺 «افحص وصلّح» بالخزنة (الناقصة، بدون صوت، القصيرة، المكررة) وينزّل الخربانة من جديد • يكشف الحلقة القصيرة بروحه ويعيدها • 🖼️ صورة لكل حلقة • ⚡ يدوّر على الحلقة الجاية وهو يحمّل • 🔁 إذا انقطع يكمّل من وين وقف.",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/c5f83b422687d195a7ed5b2ef7e59798ec9ae524/updates/Mane3.apk",
+ "versionCode": 110,
+ "versionName": "14.4",
+ "notes": "⚡ التحميل أسرع: إذا السيرفر قال «زحمة» وقلّل الاتصالات يرجّعها شوي شوي لين ٨، والبحث عن الحلقة الجاية صار بس قرب نهاية الحلقة الحالية عشان ما ياكل من سرعة التحميل.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/e4f2e136fd9484334325468e1403d009d2610351/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@c5f83b422687d195a7ed5b2ef7e59798ec9ae524/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@e4f2e136fd9484334325468e1403d009d2610351/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
