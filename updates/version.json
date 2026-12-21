@@ -1,10 +1,10 @@
 {
- "versionCode": 114,
- "versionName": "14.8",
- "notes": "🗑️ «ألغِ الكل»: يوقف كل تحميل الحلقات ويمسح الأجزاء اللي ما كملت عشان تبدأ من جديد (📥 التحميلات أو اضغط على شريط الحلقات فوق).",
- "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/39209e7fdfee73042cfbe579f6158e67cd48a923/updates/Mane3.apk",
+ "versionCode": 115,
+ "versionName": "14.9",
+ "notes": "📚 لمن تضغط «كل الحلقات» وفي شي يتحمّل، يسألك «وقّفه وابدأ» ويوقف القديم ويبدأ الجديد.",
+ "apk": "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/d6a3e5a8a4919421dbb4c2b84ca4d4fdf6c8c353/updates/Mane3.apk",
  "mirrors": [
-  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@39209e7fdfee73042cfbe579f6158e67cd48a923/updates/Mane3.apk",
+  "https://cdn.jsdelivr.net/gh/ahmadq814111998-stack/adblock@d6a3e5a8a4919421dbb4c2b84ca4d4fdf6c8c353/updates/Mane3.apk",
   "https://raw.githubusercontent.com/ahmadq814111998-stack/adblock/main/updates/Mane3.apk"
  ]
 }
